@@ -1,0 +1,20 @@
+# @package _global_
+# Decoder language-model pretraining on data/decoder_text (22.1M Khmer segments), about 1 unit on
+# an L4: one pass over 6M segments. Phase 1b loads the result with init_decoder_from.
+defaults:
+  - override /model: small
+task: decoder_lm
+run_name: decoder_lm_${model.name}
+text:
+  path: ${data_root}/decoder_text
+  tokens_per_batch: 65536
+  val_lines: 5000
+  lines_per_epoch: 6000000
+  mean_ids: 45             # for the step estimate only
+  shuffle_buffer: 20000
+  num_workers: auto
+loss:
+  decoder_lm: {label_smoothing: 0.0}
+schedule: {epochs: 1, warmup_fraction: 0.02}
+optim: {lr: 1.0e-3}
+eval: {every_n_steps: 1000}

@@ -1,0 +1,6 @@
+# @package _global_
+# A5: plain CTC head (an independent weight per unit) instead of the compositional head.
+defaults:
+  - ablation_base
+run_name: ablation_a5_plain
+model: {ctc_head: {type: plain}}

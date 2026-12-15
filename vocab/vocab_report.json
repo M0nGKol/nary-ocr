@@ -1,0 +1,131 @@
+{
+ "sources": {
+  "chanrith": {
+   "lines": 4947517,
+   "capped": 1327
+  },
+  "khmerst": {
+   "lines": 2681,
+   "capped": 0
+  },
+  "khmersynthetic1m": {
+   "lines": 967999,
+   "capped": 85
+  },
+  "kimkosal": {
+   "lines": 195745,
+   "capped": 0
+  },
+  "lazygreed": {
+   "lines": 197987,
+   "capped": 0
+  },
+  "nary_synth": {
+   "lines": 1011141,
+   "capped": 0
+  },
+  "newspaper": {
+   "lines": 226230,
+   "capped": 73770
+  },
+  "sokheng": {
+   "lines": 74685,
+   "capped": 0
+  },
+  "soyvitou_hw": {
+   "lines": 3543,
+   "capped": 0
+  },
+  "soyvitou_printed": {
+   "lines": 62615,
+   "capped": 0
+  },
+  "text_book": {
+   "lines": 17302,
+   "capped": 0
+  },
+  "thareah": {
+   "lines": 2231,
+   "capped": 0
+  },
+  "wild_khmer": {
+   "lines": 23855,
+   "capped": 0
+  }
+ },
+ "size": 3775,
+ "specials": 5,
+ "fallback": 270,
+ "extra_chars": [],
+ "clusters": 3500,
+ "distinct_multi_clusters": 11278,
+ "multi_cluster_occurrences_whole": 0.9993445185332381,
+ "rare_chars_left_out": [],
+ "max_copies": 100,
+ "extra_char_min": 100,
+ "coverage": {
+  "chanrith val": {
+   "lines": 20000,
+   "clusters": 369682,
+   "whole": 0.999778187739733,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "khmerst val": {
+   "lines": 318,
+   "clusters": 2708,
+   "whole": 0.9996307237813885,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "khmersynthetic1m val": {
+   "lines": 1909,
+   "clusters": 80928,
+   "whole": 0.9998640767101621,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "nary_synth val": {
+   "lines": 1321,
+   "clusters": 40453,
+   "whole": 0.9997033594541814,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "newspaper val": {
+   "lines": 765,
+   "clusters": 11299,
+   "whole": 0.9998229931852376,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "soyvitou_hw val": {
+   "lines": 210,
+   "clusters": 1132,
+   "whole": 1.0,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "text_book val": {
+   "lines": 374,
+   "clusters": 8519,
+   "whole": 0.9998826153304379,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "thareah val": {
+   "lines": 290,
+   "clusters": 7097,
+   "whole": 0.99788643088629,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "wild_khmer val": {
+   "lines": 1145,
+   "clusters": 9815,
+   "whole": 0.9985736118186449,
+   "unk_chars": 0,
+   "unk_top": []
+  }
+ }
+}

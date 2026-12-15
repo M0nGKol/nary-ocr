@@ -1,0 +1,25 @@
+# Bootstrap pool: Phase 1 sources with all of Chanrith, plus wild_khmer, so one small model can
+# score Chanrith (selection) and newspaper and wild_khmer (agreement filter). No keep lists yet.
+defaults:
+  - phase1
+  - _self_
+name: bootstrap
+keep_lists: null
+fallback_spelling: {p: 0.0}
+lines_per_epoch: 3000000
+sources:
+  - {name: chanrith, lines: 4948844}
+  - {name: nary_synth, lines: 1011141}
+  - {name: khmersynthetic1m, lines: 968084}
+  - {name: newspaper, lines: 226230}
+  - {name: kimkosal, lines: 195745}
+  - {name: lazygreed, lines: 197987}
+  - {name: sokheng, lines: 74685}
+  - {name: soyvitou_printed, lines: 62615}
+  - {name: text_book, lines: 17302}
+  - {name: wild_khmer, lines: 100000}   # 23,855 lines, drawn about 4 times each
+validation:
+  nary_synth: 500
+  chanrith: 1000
+  newspaper: 500
+  wild_khmer: 500

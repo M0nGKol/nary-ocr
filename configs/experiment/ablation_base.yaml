@@ -1,0 +1,17 @@
+# @package _global_
+# Ablation baseline: Small, CTC only, 1.5M Phase 1 lines (keep lists applied), one short L4 run.
+# Each ablation changes one thing; compare their final val/cer with scripts/ablation_table.py.
+#   A2 output stride      ablation_a2_stride4     W/8 -> W/4 CTC frames (twice the columns)
+#   A3 bootstrap filter   ablation_a3_filter_all  keep lists -> every line; only once keep lists exist (none now:
+#                         the bootstrap model was too weak to judge newspaper and wild_khmer labels)
+#   A4 decoder guidance   ablation_a4_decoder     CTC only -> 0.3 CTC + 0.7 decoder, decoder from scratch
+#   A5 CTC head           ablation_a5_plain       compositional -> plain
+#   A6 decoder pretrained ablation_a6_decoder_lm  A4 with the decoder started from decoder_lm_small (compare to A4)
+defaults:
+  - override /model: small
+  - override /data: phase1
+run_name: ablation_base
+data: {lines_per_epoch: 1500000}
+schedule: {epochs: 1, warmup_fraction: 0.05, losses: [ctc]}
+optim: {lr: 3.0e-4}
+eval: {every_n_steps: 2000}

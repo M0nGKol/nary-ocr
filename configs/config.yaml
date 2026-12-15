@@ -1,0 +1,49 @@
+defaults:
+  - model: small
+  - data: phase1
+  - trainer: mac
+  - _self_
+  - experiment: null
+
+task: ocr                  # ocr, or decoder_lm (experiment=decoder_lm)
+seed: 1234
+vocab_path: vocab/vocab.json
+data_root: data            # /content/data on Colab
+init_from: null            # .ckpt path or hub "repo[:file]" to start from (EMA weights if saved)
+init_decoder_from: null    # decoder language-model checkpoint, loaded into the decoder only
+resume: true               # continue from checkpoint.dir/last.ckpt, or the hub copy, if one exists
+log_dir: outputs/logs
+run_name: null             # checkpoints go to checkpoint.dir/<run_name> and <hub_repo>/<run_name>/
+progress_bar: true
+progress_refresh: 20
+print_every_n_steps: 200
+log_every_n_steps: 50
+
+loss:
+  ctc: {weight: 0.3, reduction: mean, zero_infinity: true, fp32: true}
+  decoder_ce: {weight: 0.7, label_smoothing: 0.1}
+
+optim:
+  name: adamw
+  lr: 3.0e-4
+  betas: [0.9, 0.999]
+  weight_decay: 0.05       # not on biases, norms, embeddings
+  grad_clip_norm: 20
+  ema_decay: 0.999
+
+schedule:                  # one-cycle: linear warmup, then cosine to 1% of peak
+  epochs: 1
+  warmup_fraction: 0.075
+  final_lr_fraction: 0.01
+  losses: [ctc, decoder_ce]
+
+eval:
+  every_n_steps: 2000
+  val_subset: 5000
+  metrics: [standard_cer, cluster_error_rate, line_accuracy]
+
+checkpoint:
+  dir: checkpoints
+  every_minutes: 25
+  keep_last: 3
+  hub_repo: null           # e.g. Nary-ocr/nary-ocr-ckpt (private): survives lost Colab runtimes

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nary"
+version = "0.1.0"
+description = "Nary: a small, CPU-first Khmer OCR model trained from scratch"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Chan Ekmongkol", email = "chanekmongkol@gmail.com"}]
+requires-python = ">=3.10"
+# torch is deliberately unpinned: Colab ships its own CUDA build, and pinning it would
+# make pip download a different 2 GB build every session.
+dependencies = [
+    "torch",
+    "lightning",
+    "hydra-core>=1.3",
+    "webdataset",
+    "pillow",
+    "numpy",
+    "opencv-python-headless",
+    "huggingface_hub",
+    "onnx",
+    "onnxruntime",
+    "Levenshtein",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+baselines = ["pytesseract", "rapidfuzz", "safetensors", "tqdm"]
+# scripts/make_splits.py and prepare_datasets.py read the Hub parquet files with pyarrow
+prepare = ["pyarrow", "pyahocorasick"]
+
+[project.scripts]
+nary = "nary.infer:main"
+
+[project.urls]
+Homepage = "https://github.com/M0nGKol/nary-ocr"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

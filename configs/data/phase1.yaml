@@ -1,0 +1,34 @@
+# Phase 1 pretraining pool, about 5.75M lines per epoch (counts: train labels after the copy cap). Shards are prepared by scripts/prepare_datasets.py
+# (normalized labels, leak-filtered against every split in splits/).
+name: phase1
+width_buckets: [128, 256, 384, 512, 640, 768, 1024, 1280]
+max_width: 1280            # squeeze up to 1.25x; drop longer training lines
+max_label_clusters: 128
+batch_pixel_budget: 6291456  # about 256 lines of 48 x 512
+num_workers: auto
+pin_memory: true
+persistent_workers: true
+prefetch_factor: 4
+augment: {strength: light, gpu: true}
+fallback_spelling: {p: 0.3, min_rank: 1000}  # training: clusters past the top 1,000 written as code points 30% of the time (about 5% of lines)
+dedupe: {max_copies_per_text: 100}   # nary-synth repeats template text heavily
+shard_root: ${data_root}/shards   # or hf://datasets/Nary-ocr/nary-train-shards (private, streamed)
+skip_lists: splits/skip           # <source>.txt.gz: keys over the copy cap (scripts/make_skip_lists.py)
+keep_lists: ${data_root}/shards/keep  # <source>.txt.gz: keys to use (scripts/make_keep_lists.py); a source with no list uses every line (none yet)
+shuffle_buffer: 2000
+sources:                   # name = shard folder; lines = share of each epoch; repo and license for credits
+  - {name: chanrith, repo: Chanrith123333/khmer_english_ocr_image_line, lines: 3000000, license: CC-BY-4.0, select: confidence_and_diversity}
+  - {name: nary_synth, repo: Nary-ocr/nary-synth, lines: 1011141, license: CC-BY-SA-4.0}
+  - {name: khmersynthetic1m, repo: SoyVitou/KhmerSynthetic1M, lines: 968084, license: Apache-2.0}
+  - {name: newspaper, repo: jonny122/khmer-newspaper-layout-dataset, lines: 226230, license: CC-BY-4.0, note: "crops from page polygons: about half are single words; repeated words capped at 100 copies"}
+  - {name: kimkosal, repo: KimkosalYon/khmer-ocr-200k-siemreap-arial, lines: 195745, license: MIT}
+  - {name: lazygreed, repo: LazyGreed/khmer_img2txt_200K, lines: 197987, license: MIT}
+  - {name: sokheng, repo: Sokheng/khmer-synthetic-ocr-v1-100k, lines: 74685, license: CC-BY-4.0}
+  - {name: soyvitou_printed, repo: SoyVitou/62k-images-khmer-printed-dataset, lines: 62615, license: MIT}
+  - {name: text_book, repo: krotreaksmey/khmer-text-book, lines: 17302, license: MIT, note: "drop complex LaTeX, strip $ from simple; identical text at most 20 copies"}
+validation:                # val-split lines per source, read in order, no augmentation
+  nary_synth: 1500
+  chanrith: 1500
+  khmersynthetic1m: 1000
+  newspaper: 500
+  text_book: 500

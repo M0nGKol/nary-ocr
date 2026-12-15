@@ -1,0 +1,7 @@
+# @package _global_
+# A6: A4 with the decoder started from the decoder language model (STEP decoder_lm runs it right
+# after pretraining). Compare with A4, not with the base: the question is whether pretraining helps.
+defaults:
+  - ablation_a4_decoder
+run_name: ablation_a6_decoder_lm
+init_decoder_from: ${checkpoint.hub_repo}:decoder_lm_${model.name}/last.ckpt

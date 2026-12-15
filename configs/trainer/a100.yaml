@@ -1,0 +1,8 @@
+name: a100
+accelerator: gpu
+devices: 1
+precision: bf16-mixed
+tf32: true
+compile: true
+channels_last: true
+fused_optimizer: false     # Lightning refuses gradient clipping with a fused AdamW under mixed precision

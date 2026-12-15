@@ -1,0 +1,30 @@
+# Phase 2 fine-tuning: every batch is drawn in these fixed shares.
+name: phase2
+width_buckets: [128, 256, 384, 512, 640, 768, 1024, 1280]
+max_width: 1280
+max_label_clusters: 128
+batch_pixel_budget: 6291456
+num_workers: auto
+pin_memory: true
+persistent_workers: true
+prefetch_factor: 4
+generic_tag_prob: 0.2
+augment: {strength: full, gpu: true, handwriting: {elastic: 0.5}}
+lines_per_epoch: 400000
+shard_root: ${data_root}/shards
+skip_lists: splits/skip
+fallback_spelling: {p: 0.3, min_rank: 1000}  # training: clusters past the top 1,000 written as code points 30% of the time (about 5% of lines)
+keep_lists: ${data_root}/shards/keep
+shuffle_buffer: 2000
+slices:                    # share of every batch; sources = shard folder: lines (weights inside a slice)
+  replay:      {share: 0.53, modality: print, sources: phase1}
+  printed:     {share: 0.15, modality: print, sources: {text_book: 17302}}                      # krotreaksmey/khmer-text-book
+  scene:       {share: 0.20, modality: scene, sources: {khmerst: 2681, wild_khmer: 23855}}     # KrorngAI/KhmerST, vichetkao/wild_khmer
+  handwriting: {share: 0.12, modality: handwriting, sources: {thareah: 2231, soyvitou_hw: 3543}} # Thareah/khmer-handwriting, SoyVitou/khmer-handwritten-dataset-4.2k
+validation:
+  khmerst: 318
+  wild_khmer: 1145
+  thareah: 290
+  soyvitou_hw: 210
+  text_book: 374
+  chanrith: 1000

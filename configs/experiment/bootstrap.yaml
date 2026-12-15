@@ -1,0 +1,11 @@
+# @package _global_
+# Bootstrap: Tiny, CTC only, 2 x 3M lines on an L4 (about 1 unit with the scoring). Then
+# scripts/score_lines.py + scripts/make_keep_lists.py pick the 3M Chanrith lines for Phase 1
+# and drop newspaper and wild_khmer lines whose label disagrees with the image.
+defaults:
+  - override /model: tiny
+  - override /data: bootstrap
+run_name: bootstrap_tiny
+schedule: {epochs: 2, warmup_fraction: 0.05, losses: [ctc]}
+optim: {lr: 1.0e-3}
+eval: {every_n_steps: 2000}

@@ -1,0 +1,10 @@
+# @package _global_
+# Not used for now (the decoder did not help in the ablations). CTC + decoder, starting from phase1a and the language-model-pretrained decoder (both read from
+# checkpoint.hub_repo, so set it on the command line).
+defaults:
+  - override /data: phase1
+run_name: phase1b_${model.name}
+schedule: {epochs: 4, losses: [ctc, decoder_ce]}
+optim: {lr: 3.0e-4}
+init_from: ${checkpoint.hub_repo}:phase1a_${model.name}/last.ckpt
+init_decoder_from: ${checkpoint.hub_repo}:decoder_lm_${model.name}/last.ckpt

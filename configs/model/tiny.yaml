@@ -1,0 +1,21 @@
+name: tiny                 # about 6.2M parameters (4.3M on the CTC path)
+in_channels: 1
+in_height: 48
+stem: {channels: [32, 64], kernel: 3, stride: 2, norm: batchnorm, act: gelu}
+dims: [64, 128, 192]
+depths: [3, 6, 3]
+mixers:
+  - [conv, conv, conv]
+  - [conv, conv, conv, attn, attn, attn]
+  - [attn, attn, attn]
+conv_mixer: {kernel: [5, 5], groups_per_channel: 0.03125, layers: 2}
+heads_per_channel: 0.03125 # 2 / 4 / 6 heads
+downsample_strides: [[2, 2], [2, 1]]
+mlp_ratio: 4
+drop_path: 0.1
+layer_scale: 0.1          # attention blocks start at 0.1x (CaiT LayerScale): without it CTC sits on the blank plateau far longer
+modality_tags: [print, scene, handwriting, whiteboard, generic]
+pooling: row_attention
+ctc_head: {type: compositional, residual_init: 0.0}
+vocab: {clusters: 3500, fallback: codepoints}
+decoder: {enabled: true, layers: 2, d: 192, heads: 6, ffn: 768, max_len: 128, memory: stage3_2d}

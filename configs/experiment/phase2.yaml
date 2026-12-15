@@ -1,0 +1,9 @@
+# @package _global_
+# Fine-tuning on the fixed-share real-data mix, learning rate 10x lower, starting from phase1a, CTC only.
+# 15 epochs of 400k lines (6M lines, about 4.3 h and 12 units on an L4).
+defaults:
+  - override /data: phase2
+run_name: phase2_${model.name}
+schedule: {epochs: 15, losses: [ctc], mean_width: 570}
+optim: {lr: 3.0e-5}
+init_from: ${checkpoint.hub_repo}:phase1a_${model.name}/last.ckpt

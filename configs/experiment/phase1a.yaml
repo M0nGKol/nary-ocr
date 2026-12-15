@@ -1,0 +1,11 @@
+# @package _global_
+# Phase 1: CTC only, compositional head, W/8 (the ablations: the decoder loss made the CTC reader
+# about 1.2 CER points worse in a short run, the plain head about 1.1 worse). 8 epochs of 2M lines
+# (16M lines, about 11 h and 31 units on an L4); short epochs, so a resume repeats at most part of one.
+# mean_width 570: the real average line width, so the step count and the LR schedule end with the data.
+defaults:
+  - override /data: phase1
+run_name: phase1a_${model.name}
+data: {lines_per_epoch: 2000000}
+schedule: {epochs: 8, losses: [ctc], mean_width: 570}
+optim: {lr: 3.0e-4}

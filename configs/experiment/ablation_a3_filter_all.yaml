@@ -1,0 +1,7 @@
+# @package _global_
+# A3: no keep lists, so every line of every source is used, including the ones the bootstrap
+# model read badly. Source shares stay the same (they come from the lines counts, not the lists).
+defaults:
+  - ablation_base
+run_name: ablation_a3_filter_all
+data: {keep_lists: null}

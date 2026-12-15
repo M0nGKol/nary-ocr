@@ -1,0 +1,8 @@
+name: mac
+accelerator: mps
+devices: 1
+precision: 32-true
+tf32: false
+compile: false
+channels_last: false
+fused_optimizer: false

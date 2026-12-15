@@ -1,0 +1,7 @@
+# @package _global_
+# A4: add the decoder loss (0.3 CTC + 0.7 cross-entropy), decoder from scratch; judged on the CTC path's val/cer, which
+# is what ships in the ONNX model.
+defaults:
+  - ablation_base
+run_name: ablation_a4_decoder
+schedule: {losses: [ctc, decoder_ce]}

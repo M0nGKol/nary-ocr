@@ -1,0 +1,44 @@
+{
+ "coverage": {
+  "data/khob/labels.jsonl": {
+   "lines": 4018,
+   "clusters": 96968,
+   "whole": 0.9995359293787641,
+   "unk_chars": 8,
+   "unk_top": [
+    "U+2039 '‹' x4",
+    "U+203A '›' x4"
+   ]
+  },
+  "data/testsets/khmerst_test/labels.jsonl": {
+   "lines": 357,
+   "clusters": 3198,
+   "whole": 0.9996873045653534,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "data/testsets/soyvitou_hw_test/labels.jsonl": {
+   "lines": 420,
+   "clusters": 2484,
+   "whole": 0.9975845410628019,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "data/testsets/thareah_test/labels.jsonl": {
+   "lines": 289,
+   "clusters": 7034,
+   "whole": 0.9991470002843332,
+   "unk_chars": 0,
+   "unk_top": []
+  },
+  "data/testsets/wild_khmer_test/labels.jsonl": {
+   "lines": 2802,
+   "clusters": 24768,
+   "whole": 0.9985868863049095,
+   "unk_chars": 7,
+   "unk_top": [
+    "U+2713 '✓' x7"
+   ]
+  }
+ }
+}

@@ -1,0 +1,8 @@
+# @package _global_
+# A2: CTC frames every 4 image columns instead of 8 (the second downsample keeps the width), so a
+# line has twice the frames for its clusters. Stages 2 and 3 see twice the tokens: slower, and the
+# CPU latency must be checked too if it wins. The loader's fit check follows the model's stride.
+defaults:
+  - ablation_base
+run_name: ablation_a2_stride4
+model: {downsample_strides: [[2, 1], [2, 1]]}
