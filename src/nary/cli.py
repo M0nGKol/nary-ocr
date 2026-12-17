@@ -41,19 +41,22 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--fp32", action="store_true", help="the float reader instead of int8")
     ap.add_argument("--lines", action="store_true", help="inputs are single line images: print one text per line")
+    ap.add_argument("--red", choices=["auto", "drop", "keep"], default=None,
+                    help="red ink before reading: auto removes stamp-like shapes, drop all red, keep none "
+                         "(default: auto for documents, keep for --modality scene/handwriting)")
     a = ap.parse_args(argv)
 
     if a.lines:
         from .infer import Reader
-        from .page import _fetch, READER_OPTIONAL, READER_REQUIRED, REPO
-        model = a.model or _fetch(REPO, READER_REQUIRED, READER_OPTIONAL)[0].parent
+        from .page import reader_dir
+        model = a.model or reader_dir(int8=not a.fp32)
         reader = Reader(model, int8=not a.fp32, threads=a.threads)
         for path, r in zip(a.inputs, reader.read_scored(a.inputs, a.modality)):
             print(f"{path}\t{r['text']}\t{r['confidence']}")
         return
 
     from .page import PageReader
-    pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32)
+    pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32, red=a.red)
     region = tuple(float(v) for v in a.region.split(",")) if a.region else None
     if region is not None and len(region) != 4:
         ap.error("--region needs four numbers: x0,y0,x1,y1")

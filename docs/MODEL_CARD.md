@@ -24,7 +24,7 @@ calibrated confidence. v0.1 read single cropped lines only.
 ## How to use
 
 ```bash
-pip install "nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr"
+pip install "nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr"   # v0.2.1+: no torch needed
 nary letter.jpg                              # text in reading order (models download on first use)
 nary letter.jpg --format md                  # paragraphs as blocks
 nary report.pdf --pages 1-3 --format json --out results/
@@ -51,7 +51,10 @@ pages = nary.read_pdf("report.pdf")          # Khmer text layers are used as the
    very dense lines at twice the width.
 4. **Scores each line**: a logistic model on the reader's frame probabilities and the line length,
    fitted on dev pages, gives the chance that the line is read right.
-5. **PDFs:** a page with a Khmer text layer is returned from that layer; other pages are rendered at
+5. **Clean-up:** list markers (①, bullets) boxed apart are joined to their line, junk reads (an
+   ornament read as "tb") are dropped, and on documents red stamp-like shapes are removed before
+   reading (v0.2.1; `--red keep|drop` to change it).
+6. **PDFs:** a page with a Khmer text layer is returned from that layer; other pages are rendered at
    200 dpi and read. Text layers that look like legacy Khmer fonts (Limon, ABC: Latin letters only)
    are flagged and read from the image.
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.2.1 (December 2026): page fixes, lighter install
+
+No new model files; the same reader and detector as v0.2.0.
+
+- Lighter install: `pip install "nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr"` no longer
+  pulls torch, lightning or hydra (moved to the `train` extra), and only the 14 MB int8 reader is
+  downloaded (`model.onnx` only with `--fp32`).
+- Red stamps: red stamp-like shapes are removed before reading documents (`red="auto"`, the default
+  for print; `--red drop|keep` to change it). Dev pages with a stamp over text: page CER 3.86% -> 1.48%.
+- List markers (①, bullets) boxed on their own are joined to their line.
+- Junk lines (an ornament read as "tb", empty reads) are dropped.
+- Dense lines are re-read at 0.6 for photos and handwriting (0.75 for documents), as in v0.1 for photos.
+- `scripts/predict_pages.py` uses the same pipeline as `nary.read_page` (`nary.page.read_lines`).
+- Space: runs on the container's real CPU count (was 4x slower), red-ink option.
+
 ## v0.2.0 (December 2026): page reader
 
 Nary now reads whole pages, not only cropped lines.

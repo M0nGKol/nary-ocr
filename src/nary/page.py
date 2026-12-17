@@ -37,7 +37,7 @@ import cv2
 import numpy as np
 
 REPO = "Nary-ocr/nary-ocr-small"
-READER_REQUIRED, READER_OPTIONAL = ("nary.json", "vocab.json", "model.onnx"), ("model.int8.onnx",)
+READER_REQUIRED = ("nary.json", "vocab.json")   # plus model.int8.onnx, or model.onnx (fp32 / fallback)
 DETECTOR_REQUIRED, DETECTOR_OPTIONAL = ("detector/detect.onnx",), ("detector/detect.json",)
 PAD = 0.1                     # margin around a line, in line heights (as the training crops)
 PDF_DPI = 200
@@ -47,9 +47,55 @@ LATIN = re.compile(r"[A-Za-z]")
 
 # --- images --------------------------------------------------------------------------------------
 
-def to_gray(image) -> np.ndarray:
+# Red ink (stamps, seals, ticks) is turned to paper white before reading: a pixel counts as red
+# when its red value is at least RED_MIN and beats both green and blue by RED_GAP. Black text under
+# a stamp stays dark in every channel, so it survives.
+RED_MIN, RED_GAP = 110, 50
+# Default per modality: documents remove red stamp-like shapes (stamped dev pages: page CER 3.86% ->
+# 1.48%, clean pages unchanged); photos keep red ink (red signs are text: khmerst_dev recall
+# 62.6% with keep, 61.7% auto, 59.7% drop). docs/PAGES.md, 17 Dec 2026.
+RED_DEFAULT = {"print": "auto", "generic": "auto", "scene": "keep", "handwriting": "keep", "whiteboard": "keep"}
+
+
+def red_for(modality: str, red: str | None = None) -> str:
+    return red or RED_DEFAULT.get(modality, "keep")
+
+
+def stamp_mask(red: np.ndarray) -> np.ndarray:
+    """The red pixels that belong to stamp-like shapes: after joining nearby ink, a component that is
+    roughly as tall as it is wide (0.6-1.6) and at least 6% of the page's short side across. Red
+    lines of text (wide and thin) and small red marks stay."""
+    H, W = red.shape
+    k = max(3, round(min(H, W) / 150))
+    joined = cv2.morphologyEx(red.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
+    keep = np.zeros(n, bool)
+    for i in range(1, n):
+        w, h = st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]
+        keep[i] = 0.6 <= w / max(h, 1) <= 1.6 and min(w, h) >= 0.06 * min(H, W)
+    return keep[lab] & red
+
+
+def drop_red(rgb: np.ndarray, only_stamps: bool = False) -> np.ndarray:
+    """Copy of an RGB uint8 image with strongly red pixels set to white (only_stamps: only the red
+    pixels of stamp-like shapes, stamp_mask)."""
+    r, g, b = (rgb[:, :, i].astype(np.int16) for i in range(3))
+    red = (r >= RED_MIN) & (r - np.maximum(g, b) >= RED_GAP)
+    if only_stamps and red.any():
+        red = stamp_mask(red)
+    if not red.any():
+        return rgb
+    red = cv2.dilate(red.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+    keep = red & ((r + g + b) < 3 * 90)          # dark pixels inside the stamp are black text: keep
+    out = rgb.copy()
+    out[red & ~keep] = 255
+    return out
+
+
+def to_gray(image, red: str = "keep") -> np.ndarray:
     """uint8 grey page from a path (EXIF rotation applied, transparency on white), a PIL image or a
-    numpy array (grey, or 3/4 channels in OpenCV's BGR order)."""
+    numpy array (grey, or 3/4 channels in OpenCV's BGR order). red="drop" removes all red ink first,
+    red="auto" only red stamp-like shapes, red="keep" nothing."""
     from PIL import Image, ImageOps
     if isinstance(image, (str, Path)):
         image = ImageOps.exif_transpose(Image.open(image))
@@ -59,6 +105,8 @@ def to_gray(image) -> np.ndarray:
             bg = Image.new("RGBA", image.size, "white")
             bg.alpha_composite(image)
             image = bg
+        if red in ("drop", "auto") and image.mode != "L":
+            return cv2.cvtColor(drop_red(np.asarray(image.convert("RGB")), red == "auto"), cv2.COLOR_RGB2GRAY)
         return np.asarray(image.convert("L"))
     a = np.asarray(image)
     if a.ndim == 2:
@@ -67,6 +115,8 @@ def to_gray(image) -> np.ndarray:
         alpha = a[:, :, 3:4].astype(np.float32) / 255
         a = (a[:, :, :3] * alpha + 255 * (1 - alpha)).astype(np.uint8)
     if a.ndim == 3 and a.shape[2] == 3:
+        if red in ("drop", "auto"):
+            return cv2.cvtColor(drop_red(a[:, :, ::-1].copy(), red == "auto"), cv2.COLOR_RGB2GRAY)
         return cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
     raise ValueError(f"unsupported image array shape {a.shape}")
 
@@ -98,6 +148,91 @@ def straighten(gray: np.ndarray, poly, pad: float = PAD) -> np.ndarray | None:
 
 
 # --- result ------------------------------------------------------------------------------------------
+
+# A line is dropped as junk (an ornament or speck read as text) when it reads as nothing, or when it
+# is this unsure, this short and has no Khmer letter or digit in it. Short numbers and words ("1",
+# "៣", "ជា", table numbering) are often unsure but real, so they are kept.
+JUNK_CONFIDENCE, JUNK_CHARS = 0.05, 3
+
+
+def is_junk(text: str, confidence: float) -> bool:
+    t = text.strip().replace(" ", "")
+    if not t:
+        return True
+    real = any("\u1780" <= c <= "\u17ff" or "\u19e0" <= c <= "\u19ff" or c.isdigit() for c in t)
+    return confidence < JUNK_CONFIDENCE and len(t) <= JUNK_CHARS and not real
+
+
+def _rect(q) -> tuple[float, float, float, float]:
+    q = np.asarray(q, np.float32)
+    return float(q[:, 0].min()), float(q[:, 1].min()), float(q[:, 0].max()), float(q[:, 1].max())
+
+
+def merge_markers(found: list, gap: float = 0.5, square: float = 1.6) -> list:
+    """Join a list marker (①, a bullet, "1.") that the detector boxed on its own to the line just
+    right of it on the same row, so the marker does not clip the line's first letter or land
+    elsewhere in the order. A marker is a box at most `square` times as wide as it is tall and no
+    taller than 1.5x the median box; the line starts at most `gap` x the marker's height to the
+    right, is 0.6-1.6x as tall as the marker (never a block spanning rows), and the marker's centre
+    lies inside the line's height. found: [(quad, score)] as from the detector."""
+    if len(found) < 2:
+        return found
+    items = [(np.asarray(q, np.float32), float(sc)) for q, sc in found]
+    med = float(np.median([r[3] - r[1] for r in (_rect(q) for q, _ in items)]))
+    changed = True
+    while changed:
+        changed = False
+        rects = [_rect(q) for q, _ in items]
+        for i, (x0, y0, x1, y1) in enumerate(rects):
+            h, w = y1 - y0, x1 - x0
+            if h <= 0 or w > square * h or h > 1.5 * med:
+                continue
+            cy = (y0 + y1) / 2
+            best = None
+            for j, (u0, v0, u1, v1) in enumerate(rects):
+                if j == i or not (v0 <= cy <= v1) or (u1 - u0) <= w or not (0.6 * h <= v1 - v0 <= 1.6 * h):
+                    continue
+                d = u0 - x1
+                inside = u0 <= x0 and x1 <= u1                     # a piece of a marker already joined
+                if (inside or -0.3 * h <= d <= gap * h) and (best is None or d < best[0]):
+                    best = (d, j)
+            if best is None:
+                continue
+            j = best[1]
+            pts = np.concatenate([items[i][0], items[j][0]]).astype(np.float32)
+            quad = order_quad(cv2.boxPoints(cv2.minAreaRect(pts)))
+            merged = (quad.astype(np.float32), max(items[i][1], items[j][1]))
+            items = [it for k, it in enumerate(items) if k not in (i, j)] + [merged]
+            changed = True
+            break
+    return [(q, sc) for q, sc in items]
+
+
+def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", markers: bool = True,
+               junk: bool = True) -> list[dict]:
+    """The page pipeline shared by PageReader and scripts/predict_pages.py: detect, join markers,
+    order, straighten, read, drop junk. Returns [{polygon, text, confidence, box_score}] in order."""
+    from .detect.postprocess import reading_order
+    from .infer import to_height
+    found = detector(gray)
+    if markers:
+        found = merge_markers(found)
+    order = reading_order([q for q, _ in found])
+    crops, keep = [], []
+    for i in order:
+        c = straighten(gray, found[i][0])
+        if c is not None:
+            crops.append(to_height(c))
+            keep.append(i)
+    res = reader.read_scored(crops, modality) if crops else []
+    out = []
+    for i, r in zip(keep, res):
+        if junk and is_junk(r["text"], r["confidence"]):
+            continue
+        out.append({"polygon": np.asarray(found[i][0], np.float32), "text": r["text"],
+                    "confidence": r["confidence"], "box_score": round(float(found[i][1]), 4)})
+    return out
+
 
 @dataclass
 class Page:
@@ -177,31 +312,42 @@ def _fetch(repo: str, required: tuple[str, ...], optional: tuple[str, ...] = ())
     return out
 
 
-def model_paths(model: str | Path | None, detector: str | Path | None, repo: str = REPO) -> tuple[Path, Path]:
+def reader_dir(repo: str = REPO, int8: bool = True) -> Path:
+    """Download the reader: only the int8 model (14 MB) unless int8=False or the repo has none."""
+    files = _fetch(repo, READER_REQUIRED, ("model.int8.onnx",) if int8 else ())
+    if not any(f.name == "model.int8.onnx" for f in files):
+        files += _fetch(repo, ("model.onnx",))
+    return files[0].parent
+
+
+def model_paths(model: str | Path | None, detector: str | Path | None, repo: str = REPO,
+                int8: bool = True) -> tuple[Path, Path]:
     """(reader folder, detector .onnx): local paths as given, else downloaded from `repo`."""
-    reader_dir = Path(model) if model else _fetch(repo, READER_REQUIRED, READER_OPTIONAL)[0].parent
+    reader_dir_ = Path(model) if model else reader_dir(repo, int8)
     det = Path(detector) if detector else _fetch(repo, DETECTOR_REQUIRED, DETECTOR_OPTIONAL)[0]
     if det.is_dir():
         det = det / "detect.onnx"
-    return reader_dir, det
+    return reader_dir_, det
 
 
 class PageReader:
     """Detector + reading order + line reader, loaded once."""
 
     def __init__(self, model: str | Path | None = None, detector: str | Path | None = None, threads: int = 0,
-                 int8: bool = True, long_side: int = 1024, repo: str = REPO):
+                 int8: bool = True, long_side: int = 1024, repo: str = REPO, red: str | None = None):
         from .detect.infer import Detector
         from .infer import Reader
-        reader_dir, det = model_paths(model, detector, repo)
-        self.reader = Reader(reader_dir, int8=int8, threads=threads)
+        rdir, det = model_paths(model, detector, repo, int8)
+        self.red = red                     # None: red_for(modality)
+        self.reader = Reader(rdir, int8=int8, threads=threads)
         self.detector = Detector(str(det), long_side, threads=threads or None)
 
-    def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None) -> Page:
-        from .detect.postprocess import reading_order
-        from .infer import to_height
+    def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None,
+             red: str | None = None) -> Page:
+        """red: "auto" removes red stamp-like shapes, "drop" all red ink, "keep" nothing; None: this
+        reader's setting, else the modality's default (RED_DEFAULT)."""
         t0 = time.perf_counter()
-        gray = to_gray(image)
+        gray = to_gray(image, red=red_for(modality, red or getattr(self, "red", None)))
         H, W = gray.shape
         ox = oy = 0
         if region is not None:
@@ -210,21 +356,13 @@ class PageReader:
             if x1 - x0 < 8 or y1 - y0 < 8:
                 raise ValueError(f"region {region} is empty or outside the {W}x{H} image")
             gray, ox, oy = gray[y0:y1, x0:x1], x0, y0
-        found = self.detector(gray)
-        order = reading_order([q for q, _ in found])
-        crops, polys = [], []
-        for i in order:
-            c = straighten(gray, found[i][0])
-            if c is not None:
-                crops.append(to_height(c))
-                polys.append(np.asarray(found[i][0], np.float32) + [ox, oy])
-        res = self.reader.read_scored(crops, modality) if crops else []
-        lines = [{"id": k, "polygon": np.round(q, 1).tolist(), "text": r["text"], "confidence": r["confidence"],
-                  "order": k} for k, (q, r) in enumerate(zip(polys, res))]
+        found = read_lines(self.detector, self.reader, gray, modality)
+        lines = [{"id": k, "polygon": np.round(ln["polygon"] + [ox, oy], 1).tolist(), "text": ln["text"],
+                  "confidence": ln["confidence"], "order": k} for k, ln in enumerate(found)]
         return Page(width=W, height=H, lines=lines, seconds=round(time.perf_counter() - t0, 3))
 
     def read_pdf(self, path: str | Path, pages: str | list[int] | None = None, dpi: int = PDF_DPI,
-                 text_layer: str = "auto", modality: str = "print") -> list[Page]:
+                 text_layer: str = "auto", modality: str = "print", red: str | None = None) -> list[Page]:
         """text_layer: "auto" (use a Khmer text layer when there is one), "never" (always read the
         image) or "always" (use any text layer, even one that looks like a legacy font)."""
         try:
@@ -246,7 +384,7 @@ class PageReader:
                 else:
                     t0 = time.perf_counter()
                     img = pg.render(scale=scale).to_pil()
-                    page = self.read(img, modality)
+                    page = self.read(img, modality, red=red)
                     page.legacy_font_suspect = legacy
                     page.seconds = round(time.perf_counter() - t0, 3)
                 page.page_number = n
@@ -324,12 +462,14 @@ def _default(**kw) -> PageReader:
     return _DEFAULT[key]
 
 
-def read_page(image, modality: str = "print", region=None, model=None, detector=None, threads: int = 0) -> Page:
-    """Read one page image (path, PIL image or numpy array). Models load once and are reused."""
-    return _default(model=model, detector=detector, threads=threads).read(image, modality, region)
+def read_page(image, modality: str = "print", region=None, model=None, detector=None, threads: int = 0,
+              red: str | None = None) -> Page:
+    """Read one page image (path, PIL image or numpy array). Models load once and are reused.
+    red="drop" removes red ink (stamps, seals) before reading."""
+    return _default(model=model, detector=detector, threads=threads, red=red).read(image, modality, region)
 
 
 def read_pdf(path, pages=None, dpi: int = PDF_DPI, text_layer: str = "auto", model=None, detector=None,
-             threads: int = 0) -> list[Page]:
+             threads: int = 0, red: str | None = None) -> list[Page]:
     """Read a PDF: its Khmer text layer where there is one, otherwise its rendered pages."""
-    return _default(model=model, detector=detector, threads=threads).read_pdf(path, pages, dpi, text_layer)
+    return _default(model=model, detector=detector, threads=threads, red=red).read_pdf(path, pages, dpi, text_layer)

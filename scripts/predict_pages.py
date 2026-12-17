@@ -77,23 +77,18 @@ def oracle(reader, page: dict, seed: int | None) -> dict:
 LOCKED = ("khob", "khmeredudoc_test")
 
 
-def detected(detector, reader, page: dict) -> dict:
-    from nary.detect.postprocess import reading_order
-    from nary.infer import to_height
+def detected(detector, reader, page: dict, markers: bool = True, junk: bool = True, red: str | None = None) -> dict:
+    from nary.page import read_lines, red_for, to_gray
     t0 = time.perf_counter()
-    gray = load_gray(page["image"])
-    found = detector(gray)
-    order = reading_order([q for q, _ in found])
-    crops, keep = [], []
-    for rank, i in enumerate(order):
-        c = straighten(gray, found[i][0])
-        if c is not None:
-            crops.append(to_height(c))
-            keep.append((rank, i))
-    res = reader.read_scored(crops, page.get("modality", "print")) if crops else []
-    lines = [{"polygon": np.round(found[i][0], 1).tolist(), "text": r["text"], "order": rank,
-              "confidence": r["confidence"], "box_score": round(float(found[i][1]), 4)}
-             for (rank, i), r in zip(keep, res)]
+    red = red_for(page.get("modality", "print"), red)
+    if red != "keep":
+        path = Path(page["image"]) if Path(page["image"]).is_absolute() else ROOT / page["image"]
+        gray = to_gray(path, red=red)
+    else:
+        gray = load_gray(page["image"])
+    found = read_lines(detector, reader, gray, page.get("modality", "print"), markers=markers, junk=junk)
+    lines = [{"polygon": np.round(ln["polygon"], 1).tolist(), "text": ln["text"], "order": rank,
+              "confidence": ln["confidence"], "box_score": ln["box_score"]} for rank, ln in enumerate(found)]
     return {"key": page["key"], "lines": lines, "seconds": round(time.perf_counter() - t0, 4)}
 
 
@@ -111,13 +106,21 @@ def main() -> None:
     ap.add_argument("--out-dir", default=str(ROOT / "outputs" / "pages"))
     ap.add_argument("--by", nargs="*", default=["set"], help="breakdowns in the summary (e.g. layout style task)")
     ap.add_argument("--rescore", action="store_true", help="only score existing predictions again")
+    ap.add_argument("--no-markers", action="store_true", help="do not join list markers to their line")
+    ap.add_argument("--keep-junk", action="store_true", help="keep near-zero-confidence specks")
+    ap.add_argument("--red", choices=["keep", "drop", "auto"], default=None,
+                    help="drop: remove all red ink first; auto: only red stamp-like shapes "
+                         "(default: per modality, nary.page.RED_DEFAULT)")
+    ap.add_argument("--tag", default="", help="suffix for the run folder, e.g. nomarkers")
+    ap.add_argument("--dense", type=float, default=None,
+                    help="one re-read threshold for every modality (default: nary.infer.DENSE per modality)")
     a = ap.parse_args()
     if a.oracle == bool(a.detector):
         raise SystemExit("give exactly one of --oracle or --detector")
     from nary.infer import Reader
     from nary.pages import load_pages
 
-    reader = None if a.rescore else Reader(a.model, int8=not a.fp32, threads=a.threads)
+    reader = None if a.rescore else Reader(a.model, int8=not a.fp32, threads=a.threads, dense=a.dense)
     detector = None
     if a.detector:
         det_name = Path(a.detector).parent.name if a.detector.endswith(".onnx") else Path(a.detector).stem
@@ -128,6 +131,7 @@ def main() -> None:
     else:
         run = f"oracle_{Path(a.model).name}" + (f"_jitter{a.jitter}" if a.jitter is not None else "")
     run += "_fp32" if a.fp32 else ""
+    run += f"_{a.tag}" if a.tag else ""
     out_dir = Path(a.out_dir) / run
     out_dir.mkdir(parents=True, exist_ok=True)
     for pages_path in a.pages:
@@ -146,7 +150,8 @@ def main() -> None:
         t0 = time.time()
         with open(pred_path, "w", encoding="utf-8") as f:
             for n, page in enumerate(pages.values(), 1):
-                pred = detected(detector, reader, page) if detector else oracle(reader, page, a.jitter)
+                pred = (detected(detector, reader, page, not a.no_markers, not a.keep_junk, a.red) if detector
+                        else oracle(reader, page, a.jitter))
                 f.write(json.dumps(pred, ensure_ascii=False) + "\n")
                 if n % 25 == 0:
                     print(f"  {name}: {n}/{len(pages)} pages", flush=True)

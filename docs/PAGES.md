@@ -181,3 +181,44 @@ above). Reader `phase2_edudoc_small` int8, float detector, re-read threshold 0.6
   rendered page, 1 thread) and lost accuracy: newspaper F1 94.35% -> 93.43%, photo recall 62.6% ->
   61.1% (rendered pages 99.91% -> 99.97%). The float detector (4.7 MB, about 0.25 s per A4 page on one
   thread) stays. Re-check int8 on the MacBook's ARM CPU before v0.3 if speed matters there.
+
+## v0.2.1 page fixes (17 Dec 2026)
+
+Same models as v0.2.0 (reader `phase2_edudoc_small`, detector `detect_small`); only the pipeline
+around them changed, all in `nary.page.read_lines`, which `PageReader` and `scripts/predict_pages.py`
+now share. Dev sets only (dots collapsed; int8 reader, 2 threads).
+
+- **Junk lines:** a line is dropped when it reads as nothing, or when it is unsure (< 0.05), at most
+  3 characters and has no Khmer letter or digit (an ornament read as "tb"). A first rule without
+  the letter/digit test also dropped real short lines ("1", "៣", "ជា", table numbering) and was
+  rejected.
+- **List markers:** a small square box (①, a bullet) is joined to the line right of it on the same
+  row (gap <= 0.5 x its height, line 0.6-1.6 x as tall), so it no longer clips the first letter.
+  A looser first rule (gap 0.8, any height) chained newspaper word boxes across rows and was rejected.
+- **Re-read threshold per modality:** 0.75 for documents, 0.6 for scene and handwriting
+  (`nary.infer.DENSE`).
+- **Red stamps:** `red="auto"` removes red ink that forms stamp-like shapes (about square, at least
+  6% of the page's short side, after joining nearby ink) and keeps red text lines; `red="drop"`
+  removes all red ink. Default: auto for documents, keep for photos and handwriting
+  (`nary.page.RED_DEFAULT`). Tested on 50 dev_rendered pages with a synthetic red stamp over text
+  (`dev_stamped`, made for this test and not kept).
+
+| Dev set | v0.2.0 | v0.2.1 |
+|---|---|---|
+| dev_rendered: detection P / R / F1 | 99.91 / 99.91 / 99.91% | 99.97 / 99.70 / 99.84% |
+| dev_rendered: page CER in order | 1.45% | 1.46% (red auto 1.47%) |
+| newspaper_dev: detection P / R / F1 | 92.70 / 96.05 / 94.35% | 94.15 / 96.05 / 95.09% |
+| newspaper_dev: page CER in order | 6.94% | 6.91% (red auto 6.93%) |
+| khmerst_dev: recall / line CER | 62.57% / 8.42% | 62.57% / 8.37% |
+
+The dev_rendered recall dip is only empty reads being dropped (boxes over table cells that the
+reader read as nothing); no line text changed on any dev_rendered page.
+
+| Red ink option | dev_stamped page CER | dev_rendered page CER | newspaper_dev page CER | khmerst_dev recall / line CER |
+|---|---|---|---|---|
+| keep | 3.86% | 1.46% | 6.91% | 62.57% / 8.37% |
+| drop (all red) | 1.48% | 1.47% | 6.94% | 59.65% / 10.80% |
+| auto (stamp shapes) | 1.48% | 1.47% | 6.93% | 61.70% / 8.36% |
+
+On a real stamped Ministry of Interior letter, auto brought back most of the printed line under
+the stamp ("...នីភ្នំពេញ, ថ្ងៃទី ១១"; keep read only "ថ្ងៃទី ១១").

@@ -3,22 +3,24 @@
 A small, CPU-first Khmer OCR model trained from scratch, and the first step toward an
 open-source Khmer document AI model.
 
-**Status: v0.1.** Nary OCR Small reads the KHOB benchmark at 5.86% CER (int8 ONNX on CPU),
-level with Chakkhu (5.76%) at less than half its size. Weights:
+**Status: v0.2.** Nary reads whole pages and PDFs on a CPU: it finds every text line, puts the
+lines in reading order, reads them and gives each line a calibrated confidence. KHOB Level 1
+(government letters): 4.36% page CER in reading order; KHOB line CER 5.71%. Weights:
 [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (CC BY-NC 4.0).
-Results: [docs/results.md](docs/results.md).
+Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). Demo:
+[huggingface.co/spaces/Mongkolek10/nary-ocr](https://huggingface.co/spaces/Mongkolek10/nary-ocr).
 
 ```bash
-pip install git+https://github.com/M0nGKol/nary-ocr
-hf download Nary-ocr/nary-ocr-small --local-dir nary-ocr-small
-nary line.png --lines --model nary-ocr-small      # one text line per image
+pip install "nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr"   # no torch needed
+nary letter.jpg                       # the models download on first use
+nary line.png --lines                 # one cropped text line per image (the v0.1 mode)
 ```
 
-- Reads one cropped line of Khmer text (with English and numbers) and returns the text.
 - Outputs whole Khmer character clusters, so stacked subscripts and vowels written before
   the consonant are handled as one unit.
-- Small (8.0M parameters for reading; 14 MB as int8 ONNX) runs on a laptop CPU in about 10-50 ms per line.
-- One model for printed documents, scene photos and handwriting, with a modality hint.
+- Small: a 1.2M-parameter line detector and an 8.0M-parameter reader (14 MB as int8 ONNX);
+  about 0.3-1 s per A4 page on a laptop CPU.
+- One reader for printed documents, scene photos and handwriting, with a modality hint.
 
 ## Read whole pages (v0.2)
 
@@ -28,7 +30,7 @@ page = nary.read_page("letter.jpg")      # path, PIL image or numpy array
 print(page.to_text())                    # lines in reading order; page.to_markdown(), page.to_json()
 for line in page.lines:                  # {id, polygon, text, confidence, order}
     print(line["confidence"], line["text"])
-pages = nary.read_pdf("report.pdf", pages="1-3")   # needs pip install pypdfium2
+pages = nary.read_pdf("report.pdf", pages="1-3")   # needs the pdf extra (pypdfium2)
 ```
 
 ```bash
@@ -36,6 +38,7 @@ nary letter.jpg --format md
 nary report.pdf --pages 1-3 --format json --out results/
 nary sign.jpg --modality scene
 nary letter.jpg --region 0,0,1200,400    # only part of the page
+nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
 ```
 
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,
@@ -52,7 +55,7 @@ image. Page scores: [docs/PAGES.md](docs/PAGES.md). Until v0.2 is published, pas
 ```bash
 git clone https://github.com/M0nGKol/nary-ocr && cd nary-ocr
 python3.11 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"        # torch from PyPI includes MPS on Apple Silicon
+pip install -e ".[train,pdf,dev]"   # training extras; torch from PyPI includes MPS on Apple Silicon
 pytest
 ```
 

@@ -53,9 +53,16 @@ def prepare(img: np.ndarray, stretch: float = 1.0) -> tuple[np.ndarray, int, int
     return out, width, b
 
 
+# Re-read a line at 2x width when at least this share of its CTC frames is not blank. Printed
+# pages: 0.75 (same accuracy as 0.6 on newspaper_dev, 45% less reading time); photos and
+# handwriting gain much more from the re-read: 0.6 (wild_khmer dev lines: 17.56% at 0.6 vs
+# 17.99% at 0.75, docs/PAGES.md). A float in Reader(dense=...) sets every modality.
+DENSE = {"print": 0.75, "generic": 0.75, "scene": 0.6, "handwriting": 0.6, "whiteboard": 0.6}
+
+
 class Reader:
     def __init__(self, model_dir: str | Path, int8: bool = True, threads: int = 0,
-                 stretch: float = 2.0, dense: float = 0.75):
+                 stretch: float = 2.0, dense: float | dict | None = None):
         import onnxruntime as ort
 
         from .vocab import Vocab
@@ -68,7 +75,11 @@ class Reader:
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.session = ort.InferenceSession(str(d / name), so, providers=["CPUExecutionProvider"])
         self.modalities = self.meta.get("modalities", ["print"])
-        self.stretch, self.dense = stretch, dense
+        self.stretch, self.dense = stretch, DENSE if dense is None else dense
+
+    def dense_for(self, modality: str) -> float:
+        d = self.dense
+        return float(d) if not isinstance(d, dict) else float(d.get(modality, d.get("print", 0.75)))
 
     def run(self, images: np.ndarray, widths: np.ndarray, modality: str = "print") -> list[tuple]:
         """Per line: text, the share of its CTC frames that are not blank, the mean top probability
@@ -114,7 +125,8 @@ class Reader:
         first = self._batched([prepare(g) for g in gray], modality, batch)
         best, reread = list(first), [False] * len(first)
         if self.stretch and self.stretch != 1.0:
-            again = [i for i, r in enumerate(first) if r[1] >= self.dense]
+            th = self.dense_for(modality)
+            again = [i for i, r in enumerate(first) if r[1] >= th]
             wide = self._batched([prepare(gray[i], self.stretch) for i in again], modality, batch) if again else []
             for i, r in zip(again, wide):
                 if len(r[0]) > len(best[i][0]) and r[2] >= first[i][2]:

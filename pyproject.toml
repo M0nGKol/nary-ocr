@@ -4,29 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nary"
-version = "0.2.0"
+version = "0.2.1"
 description = "Nary: a small, CPU-first Khmer OCR model trained from scratch"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "Chan Ekmongkol", email = "chanekmongkol@gmail.com"}]
 requires-python = ">=3.10"
-# torch is deliberately unpinned: Colab ships its own CUDA build, and pinning it would
-# make pip download a different 2 GB build every session.
+# Reading pages needs only these. Training, export and evaluation need the `train` extra.
 dependencies = [
-    "torch",
-    "lightning",
-    "hydra-core>=1.3",
-    "webdataset",
-    "pillow",
     "numpy",
     "opencv-python-headless",
-    "huggingface_hub",
-    "onnx",
     "onnxruntime",
-    "Levenshtein",
+    "huggingface_hub",
+    "pillow",
 ]
 
 [project.optional-dependencies]
+# torch is deliberately unpinned: Colab ships its own CUDA build, and pinning it would
+# make pip download a different 2 GB build every session.
+train = ["torch", "lightning", "hydra-core>=1.3", "webdataset", "onnx", "Levenshtein"]
 dev = ["pytest", "ruff"]
 baselines = ["pytesseract", "rapidfuzz", "safetensors", "tqdm"]
 # scripts/make_splits.py and prepare_datasets.py read the Hub parquet files with pyarrow

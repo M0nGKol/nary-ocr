@@ -129,3 +129,82 @@ def test_package_exports():
     assert nary.read_page is P.read_page and nary.PageReader is P.PageReader
     with pytest.raises(AttributeError):
         nary.not_a_thing  # noqa: B018
+
+
+def _quad(x0, y0, x1, y1):
+    return np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+
+
+def test_merge_markers_joins_a_marker_to_its_line_only():
+    found = [(_quad(100, 100, 130, 130), 0.9),             # ① on its own, left of its line
+             (_quad(140, 98, 900, 132), 0.95),             # the line
+             (_quad(100, 200, 900, 232), 0.95),            # an ordinary line
+             (_quad(100, 300, 130, 330), 0.9),             # a lone number with nothing beside it
+             (_quad(500, 300, 900, 330), 0.95)]            # far to the right: a table cell, not joined
+    out = P.merge_markers(found)
+    assert len(out) == 4
+    rects = sorted(tuple(round(v) for v in P._rect(q)) for q, _ in out)
+    assert (100, 98, 900, 132) in rects                    # marker + line became one box
+    assert (100, 300, 130, 330) in rects and (500, 300, 900, 330) in rects
+
+
+def test_merge_markers_chains_split_marker_pieces():
+    found = [(_quad(100, 100, 120, 130), 0.9), (_quad(122, 104, 134, 126), 0.5), (_quad(140, 98, 900, 132), 0.95)]
+    out = P.merge_markers(found)
+    assert len(out) == 1 and tuple(round(v) for v in P._rect(out[0][0])) == (100, 98, 900, 132)
+
+
+def test_junk_lines():
+    assert P.is_junk("tb", 0.0) and P.is_junk("  ", 0.9) and P.is_junk("", 0.9)
+    assert not P.is_junk("tb", 0.4)                        # unsure but plausible: kept
+    assert not P.is_junk("1", 0.0) and not P.is_junk("៣", 0.0) and not P.is_junk("ជា", 0.0)   # numbers, short words
+    assert P.is_junk(".Iw", 0.02)
+    assert not P.is_junk("ក្រសួងមហាផ្ទៃ", 0.01)              # long text: kept even when unsure
+
+
+def test_drop_red_keeps_black_text_under_a_stamp():
+    rgb = np.full((60, 60, 3), 255, np.uint8)
+    rgb[:, 20:40] = (210, 40, 50)                          # red stamp band
+    rgb[25:35, :] = (20, 20, 20)                           # black text line crossing it
+    out = P.drop_red(rgb)
+    assert (out[5, 30] == 255).all()                       # red removed
+    assert (out[30, 30] == 20).all() and (out[30, 5] == 20).all()   # black text kept, also inside the stamp
+    gray = P.to_gray(rgb[:, :, ::-1].copy(), red="drop")    # BGR array like OpenCV
+    assert gray[5, 30] == 255 and gray[30, 30] < 40
+    assert P.to_gray(rgb[:, :, ::-1].copy())[5, 30] < 150  # default keeps red ink
+
+
+def test_reader_dense_threshold_per_modality():
+    from nary.infer import DENSE, Reader
+    r = Reader.__new__(Reader)
+    r.dense = DENSE
+    assert r.dense_for("print") == 0.75 and r.dense_for("scene") == 0.6 and r.dense_for("handwriting") == 0.6
+    r.dense = 0.5
+    assert r.dense_for("scene") == 0.5
+
+
+def test_reader_dir_downloads_only_int8(monkeypatch, tmp_path):
+    asked = []
+
+    def fake_fetch(repo, required, optional=()):
+        asked.append((tuple(required), tuple(optional)))
+        have = {"nary.json", "vocab.json", "model.int8.onnx", "model.onnx"}
+        return [tmp_path / f for f in list(required) + [f for f in optional if f in have]]
+
+    monkeypatch.setattr(P, "_fetch", fake_fetch)
+    assert P.reader_dir() == tmp_path
+    assert asked == [(("nary.json", "vocab.json"), ("model.int8.onnx",))]   # no model.onnx
+    asked.clear()
+    P.reader_dir(int8=False)
+    assert ("model.onnx",) in [r for r, _ in asked]
+
+
+def test_auto_red_removes_stamps_but_keeps_red_text_lines():
+    rgb = np.full((400, 400, 3), 255, np.uint8)
+    rgb[50:70, 20:380] = (210, 40, 50)                     # a red heading: wide and thin
+    yy, xx = np.mgrid[:400, :400]
+    rgb[np.abs(np.hypot(yy - 250, xx - 250) - 80) < 6] = (210, 40, 50)   # a round stamp
+    out = P.drop_red(rgb, only_stamps=True)
+    assert (out[60, 200] != 255).any()                     # heading kept
+    assert (out[250, 170] == 255).all()                    # stamp ring removed
+    assert (P.drop_red(rgb)[60, 200] == 255).all()         # red="drop" removes both

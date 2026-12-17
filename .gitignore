@@ -19,3 +19,6 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 .DS_Store
+
+# release staging folder (docs/RELEASE_v0.2.md)
+/release/
