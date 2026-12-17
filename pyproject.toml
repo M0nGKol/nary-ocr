@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nary"
-version = "0.1.0"
+version = "0.2.0"
 description = "Nary: a small, CPU-first Khmer OCR model trained from scratch"
 readme = "README.md"
 license = {text = "MIT"}
@@ -31,9 +31,11 @@ dev = ["pytest", "ruff"]
 baselines = ["pytesseract", "rapidfuzz", "safetensors", "tqdm"]
 # scripts/make_splits.py and prepare_datasets.py read the Hub parquet files with pyarrow
 prepare = ["pyarrow", "pyahocorasick"]
+# nary.read_pdf / `nary file.pdf`
+pdf = ["pypdfium2"]
 
 [project.scripts]
-nary = "nary.infer:main"
+nary = "nary.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/M0nGKol/nary-ocr"

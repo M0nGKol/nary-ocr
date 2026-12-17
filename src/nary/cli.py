@@ -1,0 +1,90 @@
+"""Command line: read pages, PDFs or single line images.
+
+    nary page.jpg                          # text in reading order
+    nary page.jpg scan.png --format md     # one result per file, paragraphs as blocks
+    nary report.pdf --pages 1-3 --format json --out results/
+    nary sign.jpg --modality scene         # photos of signs and streets
+    nary page.jpg --region 0,0,1200,400    # only that part of the page (x0,y0,x1,y1)
+    nary line1.png line2.png --lines       # inputs are single cropped lines (the v0.1 behaviour)
+
+Models come from the Hub (Nary-ocr/nary-ocr-small) on first use unless --model / --detector are
+given. --out: a file for one input, else a folder (one <name>.<format> per input, PDF pages as
+<name>.p<N>.<format>). Without --out the result is printed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+EXT = {"text": "txt", "md": "md", "json": "json"}
+
+
+def render(page, fmt: str) -> str:
+    return page.to_json() if fmt == "json" else page.to_markdown() if fmt == "md" else page.to_text()
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="nary", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("inputs", nargs="+", help="images (jpg, png, ...) or PDFs")
+    ap.add_argument("--format", choices=list(EXT), default="text")
+    ap.add_argument("--out", help="output file (one input) or folder")
+    ap.add_argument("--pages", help="PDF pages, e.g. 1-3,5 (default: all)")
+    ap.add_argument("--dpi", type=int, default=200, help="PDF render resolution for pages read from the image")
+    ap.add_argument("--text-layer", choices=["auto", "never", "always"], default="auto",
+                    help="PDF text layer: use it when it holds Khmer (auto), never, or always")
+    ap.add_argument("--modality", default="print", choices=["print", "scene", "handwriting", "whiteboard", "generic"])
+    ap.add_argument("--region", help="x0,y0,x1,y1: read only this part of each image")
+    ap.add_argument("--model", help="reader folder (default: from the Hub)")
+    ap.add_argument("--detector", help="detector .onnx (default: from the Hub)")
+    ap.add_argument("--threads", type=int, default=0)
+    ap.add_argument("--fp32", action="store_true", help="the float reader instead of int8")
+    ap.add_argument("--lines", action="store_true", help="inputs are single line images: print one text per line")
+    a = ap.parse_args(argv)
+
+    if a.lines:
+        from .infer import Reader
+        from .page import _fetch, READER_OPTIONAL, READER_REQUIRED, REPO
+        model = a.model or _fetch(REPO, READER_REQUIRED, READER_OPTIONAL)[0].parent
+        reader = Reader(model, int8=not a.fp32, threads=a.threads)
+        for path, r in zip(a.inputs, reader.read_scored(a.inputs, a.modality)):
+            print(f"{path}\t{r['text']}\t{r['confidence']}")
+        return
+
+    from .page import PageReader
+    pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32)
+    region = tuple(float(v) for v in a.region.split(",")) if a.region else None
+    if region is not None and len(region) != 4:
+        ap.error("--region needs four numbers: x0,y0,x1,y1")
+    results: list[tuple[str, object]] = []
+    for inp in a.inputs:
+        p = Path(inp)
+        if not p.exists():
+            ap.error(f"no such file: {inp}")
+        if p.suffix.lower() == ".pdf":
+            for page in pr.read_pdf(p, a.pages, a.dpi, a.text_layer, a.modality):
+                results.append((f"{p.stem}.p{page.page_number}", page))
+        else:
+            results.append((p.stem, pr.read(p, a.modality, region)))
+    if a.out and len(results) == 1 and Path(a.out).suffix:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(render(results[0][1], a.format) + "\n", encoding="utf-8")
+        print(f"-> {a.out}", file=sys.stderr)
+    elif a.out:
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        for name, page in results:
+            (out / f"{name}.{EXT[a.format]}").write_text(render(page, a.format) + "\n", encoding="utf-8")
+        print(f"{len(results)} result(s) -> {out}/", file=sys.stderr)
+    elif a.format == "json" and len(results) > 1:
+        print(json.dumps({name: page.to_dict() for name, page in results}, ensure_ascii=False, indent=1))
+    else:
+        for k, (name, page) in enumerate(results):
+            if len(results) > 1:
+                print(("\n" if k else "") + f"==> {name} <==")
+            print(render(page, a.format))
+
+
+if __name__ == "__main__":
+    main()

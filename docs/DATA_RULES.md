@@ -31,13 +31,29 @@ Rules (decided in the plan):
 - vichetkao/wild_khmer: text is JSON regions; bbox_2d is [top, left, bottom, right] on a 0-1000
   scale of the EXIF-rotated photo. Only its train split is read; its test split is locked.
 - KhmerST: crop line polygons; only photos in splits/khmerst_{train,val}.txt.
+- krotreaksmey/khmer-math-textbook_v2 (pinned): the khmer-text-book LaTeX rules; a line whose text is
+  already in khmer-text-book is dropped (the text-book copy is the checked one). Names that are
+  khmer-text-book ids follow splits/textbook_val.txt pages; crop_NNNNNN names (no page) are 2% val
+  by file + name. Identical text at most 20 copies. Its labels are unreliable (about 15 of 36 wrong
+  in a checked sample), so it is used only through a keep list (agreement with the release model,
+  docs/RETRAIN.md).
+- edudoc_pseudo: CADT-IDRI/KhmerEduDoc (gated; CC BY-NC 4.0 for the transcripts, page images owned by
+  MoEYS / 5000-years). Read from local parquet written by scripts/pseudo_edudoc.py (NARY_EDUDOC_PSEUDO,
+  default data/pseudo/edudoc), never from the Hub: the dataset's terms forbid re-uploading pages or
+  transcripts, so --push is refused for this source and its shards stay on your own disks (Mac,
+  Colab, your Drive). Lines are pseudo-labelled: the page reader's line read against the Gemini
+  transcript, kept only when they agree exactly apart from spaces (page CER <= 0.35); the label is the
+  transcript text. Disagreeing lines are dropped: Gemini's text is often the wrong one there (pilot, 16 Dec 2026).
+  Books in the KhmerEduDoc dev and test page sets are skipped; 1% of books are validation.
+  Any model trained on it is non-commercial (CC BY-NC 4.0) and its model card credits CADT-IDRI and
+  says the labels came from Gemini.
 - nary-synth: identical text capped at 100 copies.
 - Chanrith: a seeded 5M-line subset (100 of its train files); its val files feed validation.
 - Every line is checked against every leak index (splits/*_hashes.tsv, data/khob/); hits drop.
 Also dropped, with counts: multi-line labels, empty labels, vertical crops, tiny crops, lines
 wider than 1,600 px at 48 px high (the loader's limit), locked test lines, val beyond 20,000.
-Not used: krotreaksmey/khmer-math-textbook (about 30% wrong labels in a checked sample; its
-lines shared with khmer-text-book have corrected labels there), mormleapsovann/kscript-khmer-ocr,
+Not used: krotreaksmey/khmer-math-textbook v1 (about 30% wrong labels in a checked sample; its
+lines shared with khmer-text-book have corrected labels there; v2 above replaces it), mormleapsovann/kscript-khmer-ocr,
 rinabuoy/khmer_math, deepcopy/MathWriting-human.
 ```
 

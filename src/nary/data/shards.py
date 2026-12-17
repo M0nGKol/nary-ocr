@@ -37,10 +37,10 @@ import torch
 from torch.utils.data import DataLoader, IterableDataset, get_worker_info
 
 from .augment import cpu_augment
+from ..text import collapse_leaders
 from .mix import MODALITIES, generic_prob, train_streams, val_streams
 
-HEIGHT, SQUEEZE = 48, 1.25
-BUCKETS = [128, 256, 384, 512, 640, 768, 1024, 1280]
+from ..lines import BUCKETS, HEIGHT, SQUEEZE, bucket_width, fit  # noqa: F401  (re-exported)
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -81,24 +81,6 @@ def decode(data: bytes) -> np.ndarray:
     if h != HEIGHT:
         img = cv2.resize(img, (max(1, round(w * HEIGHT / h)), HEIGHT), interpolation=cv2.INTER_AREA)
     return img
-
-
-def bucket_width(w: int, buckets: list[int], squeeze: float = SQUEEZE) -> int | None:
-    for b in buckets:
-        if w <= b * squeeze:
-            return b
-    return None
-
-
-def fit(img: np.ndarray, bucket: int) -> tuple[np.ndarray, int]:
-    """Squeeze or right-pad a (48, w) line to (48, bucket); returns the image and its real width."""
-    w = img.shape[1]
-    if w >= bucket:
-        return cv2.resize(img, (bucket, HEIGHT), interpolation=cv2.INTER_AREA), bucket
-    fill = int(np.median(np.concatenate([img[0], img[-1], img[:, -1]])))
-    out = np.full((HEIGHT, bucket), fill, np.uint8)
-    out[:, :w] = img
-    return out, w
 
 
 def ctc_columns_needed(ids: list[int]) -> int:
@@ -152,6 +134,9 @@ class LineDataset(IterableDataset):
         aug = cfg_data.get("augment", {}) or {}
         self.strength = aug.get("strength", "light") if split == "train" else "none"
         self.elastic = float((aug.get("handwriting") or {}).get("elastic", 0.0))
+        self.box_jitter = float(aug.get("box_jitter", 0.0))  # detector-style crops (augment._box_jitter)
+        self.scan = float(aug.get("scan", 0.0))              # scanner-app look on print lines
+        self.leaders = str(cfg_data.get("leaders", "keep"))  # "collapse": every dot leader -> "…"
         self.generic = generic_prob(cfg_data, split)
         self.shuffle_buffer = int(cfg_data.get("shuffle_buffer", 2000)) if split == "train" else 0
         self.limit = limit_lines or cfg_data.get("limit_lines")
@@ -210,6 +195,8 @@ class LineDataset(IterableDataset):
     def process(self, key, data, meta, modality, rng) -> dict | None:
         text = meta.get("text") or ""
         spell = (rng, self.spell_p, self.spell_rank) if self.split == "train" and self.spell_p > 0 else None
+        if self.leaders == "collapse":
+            text = collapse_leaders(text)
         ids = self.vocab.encode(text, spell)
         if not ids:
             self.stats["drop_empty"] += 1
@@ -219,7 +206,7 @@ class LineDataset(IterableDataset):
             return None
         tag = modality or meta.get("modality") or "print"
         img = decode(data)
-        img = cpu_augment(img, self.strength, rng, tag, self.elastic)
+        img = cpu_augment(img, self.strength, rng, tag, self.elastic, self.box_jitter, self.scan)
         b = bucket_width(img.shape[1], self.buckets)
         if b is None:
             if self.split == "train":

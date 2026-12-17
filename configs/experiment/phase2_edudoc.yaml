@@ -1,0 +1,32 @@
+# @package _global_
+# Retrain C, after `phase2_aug`, three changes in one run:
+# 1. real scanned book and textbook lines from KhmerEduDoc, pseudo-labelled where the page reader and the
+#    Gemini transcript agree exactly (scripts/pseudo_edudoc.py, then prepare_datasets.py --source
+#    edudoc_pseudo; never pushed to the Hub). The printed slice grows from 15% to 25% of every batch.
+# 2. fill-in lines with dot leaders (khmer-renderer render.py --mix leader=1 -> Nary-ocr/nary-leaders,
+#    prepare_datasets.py --source nary_leaders --push): 3% of every batch.
+# 3. data.leaders: collapse: every run of 4+ dots/underscores/ellipses is trained as one "…". The reader
+#    cannot write long dot runs (CTC needs 2n - 1 frames for n dots, a frame is 8 columns), so such lines
+#    were dropped from training before, and the reader lost the words around them.
+# Replay goes from 53% to 40% to make room. Validation adds 587 edudoc_pseudo (all of its val lines) and 500 nary_leaders lines.
+# Note: validation labels are collapsed too, so numbers on sets with dot leaders are not comparable with
+# `phase2_aug` (the other sets are unchanged).
+# Before running: set edudoc_pseudo and nary_leaders to the kept train line counts in
+# shards/<source>/report.md, and copy shards/edudoc_pseudo to ${data_root}/shards/edudoc_pseudo.
+# Non-commercial: KhmerEduDoc is CC BY-NC 4.0 (docs/DATA_RULES.md).
+defaults:
+  - override /data: phase2
+run_name: phase2_edudoc_${model.name}
+data:
+  leaders: collapse
+  augment: {box_jitter: 0.5, scan: 0.25}
+  slices:
+    replay: {share: 0.40}
+    printed: {share: 0.25, sources: {text_book: 17302, edudoc_pseudo: 45072}}
+    leaders: {share: 0.03, modality: print, sources: {nary_leaders: 28696}}
+  validation:
+    edudoc_pseudo: 587
+    nary_leaders: 500
+schedule: {epochs: 15, losses: [ctc], mean_width: 440}
+optim: {lr: 3.0e-5}
+init_from: ${checkpoint.hub_repo}:phase1a_${model.name}/last.ckpt

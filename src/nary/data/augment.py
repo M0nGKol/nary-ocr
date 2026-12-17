@@ -7,6 +7,14 @@ CPU (`cpu_augment`, in the loader workers, on the 48 px uint8 line before width 
          distortion on handwriting (probability from configs/data/phase2.yaml)
 GPU (`gpu_augment`, in the training step on the whole batch): contrast, brightness, gamma,
 Gaussian noise, blur, and (full only) inversion, so workers spend their time decoding.
+
+Two optional CPU steps, off unless the data config sets a probability (old runs reproduce):
+  box_jitter  the line as a text detector would crop it (`_box_jitter`): a box a little too
+              tight (top vowels or subscripts cut), too loose, shifted up or down, with part of
+              the neighbouring line showing, and extra space at the ends. The label never
+              changes and the ends are never cut, so no character is removed.
+  scan        a scanner-app look on printed lines (`_scan_style`): flattened background, hard
+              black-and-white, over-sharpening, and resolution loss.
 """
 from __future__ import annotations
 
@@ -72,14 +80,91 @@ def _elastic(img, rng, alpha=2.0, sigma=6.0):
     return cv2.remap(img, x + dx, y + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
+# Box jitter, as fractions of the 48 px line height. Stored crops carry PAD = 0.1 of the text
+# height on every side (about 4 px of 48), so cutting up to 0.12 (about 6 px) can reach the
+# outer edge of top vowels and subscripts, the way a slightly tight detector box does.
+BOX = {"cut": 0.12, "grow": 0.3, "bleed": 0.5, "ends": 0.3}
+
+
+def _box_jitter(img, rng, q=BOX):
+    """Crop the line again as a detector might: each edge moves in (cut) or out (grow) on its own;
+    grown rows show part of a neighbouring line on `bleed` of edges, else the background."""
+    h = img.shape[0]
+    edges = []
+    for _ in range(2):  # top, bottom
+        r = rng.random()
+        if r < 0.35:
+            edges.append(-int(rng.integers(1, max(2, int(q["cut"] * h) + 1))))
+        elif r < 0.8:
+            edges.append(int(rng.integers(1, max(2, int(q["grow"] * h) + 1))))
+        else:
+            edges.append(0)
+    top, bottom = edges
+    out = img[max(0, -top): h - max(0, -bottom)]
+    pieces = []
+    if top > 0:
+        pieces.append(_grown_rows(img, top, rng, "top", q["bleed"]))
+    pieces.append(out)
+    if bottom > 0:
+        pieces.append(_grown_rows(img, bottom, rng, "bottom", q["bleed"]))
+    out = np.vstack(pieces)
+    left, right = (int(rng.integers(0, int(q["ends"] * h) + 1)) for _ in range(2))
+    if left or right:
+        out = cv2.copyMakeBorder(out, 0, 0, left, right, cv2.BORDER_REPLICATE)
+    nh, nw = out.shape
+    return cv2.resize(out, (max(8, round(nw * h / nh)), h), interpolation=cv2.INTER_AREA)
+
+
+def _grown_rows(img, k, rng, side, bleed):
+    """k rows to add on one side: the line's own background, or with `bleed` probability the
+    opposite edge of its text, shifted sideways, standing in for the line above or below."""
+    h, w = img.shape
+    if rng.random() >= bleed:
+        row = img[:1] if side == "top" else img[-1:]
+        return np.repeat(row, k, axis=0)
+    m = max(1, round(0.1 * h / 1.2))  # the stored margin, so the strip holds ink
+    strip = img[h - m - k: h - m] if side == "top" else img[m: m + k]
+    if strip.shape[0] < k:
+        strip = np.vstack([strip, np.repeat(strip[-1:], k - strip.shape[0], axis=0)])
+    return np.roll(strip, int(rng.integers(0, w)), axis=1)
+
+
+def _scan_style(img, rng):
+    """A phone scanner-app look: background flattened to white, then hard thresholding,
+    over-sharpening, or a resolution loss (each picked on its own)."""
+    out = img.astype(np.float32)
+    k = int(img.shape[0] * 0.75) | 1
+    bg = cv2.dilate(out, np.ones((k, k), np.uint8))  # paper brightness (text is dark)
+    out = np.clip(out / np.maximum(bg, 1.0) * 255.0, 0, 255)
+    if rng.random() < 0.5:
+        block = int(rng.choice([15, 21, 31]))
+        bw = cv2.adaptiveThreshold(out.astype(np.uint8), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                   cv2.THRESH_BINARY, block, float(rng.uniform(5, 15)))
+        a = rng.uniform(0.5, 1.0)
+        out = a * bw + (1 - a) * out
+    if rng.random() < 0.5:
+        soft = cv2.GaussianBlur(out, (0, 0), rng.uniform(0.8, 1.5))
+        out = out + rng.uniform(0.8, 2.0) * (out - soft)
+    if rng.random() < 0.5:
+        h, w = img.shape
+        f = rng.uniform(0.45, 0.8)
+        small = cv2.resize(out, (max(4, int(w * f)), max(4, int(h * f))), interpolation=cv2.INTER_AREA)
+        out = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
 def cpu_augment(image: np.ndarray, strength: str = "light", rng: np.random.Generator | None = None,
-                modality: str = "print", elastic: float = 0.0) -> np.ndarray:
-    """(48, W) uint8 -> (48, W') uint8; W' can differ by a few pixels (shear, x-scale)."""
+                modality: str = "print", elastic: float = 0.0, box_jitter: float = 0.0,
+                scan: float = 0.0) -> np.ndarray:
+    """(48, W) uint8 -> (48, W') uint8; W' can differ by a few pixels (shear, x-scale), and by
+    more with box_jitter (a looser or tighter box changes the line's scale)."""
     if strength in (None, "none", False):
         return image
     rng = rng or np.random.default_rng()
     p = FULL if strength == "full" else LIGHT
     img = image
+    if box_jitter and rng.random() < box_jitter:
+        img = _box_jitter(img, rng)
     if modality == "handwriting" and elastic and rng.random() < elastic:
         img = _elastic(img, rng)
     if rng.random() < p["geom"]:
@@ -92,6 +177,8 @@ def cpu_augment(image: np.ndarray, strength: str = "light", rng: np.random.Gener
         img = _motion(img, rng)
     elif rng.random() < p["blur"]:
         img = cv2.GaussianBlur(img, (3, 3), rng.uniform(0.3, 0.9))
+    if scan and modality == "print" and rng.random() < scan:
+        img = _scan_style(img, rng)
     if p["jpeg"] and rng.random() < p["jpeg"]:
         img = _jpeg(img, rng)
     return np.ascontiguousarray(img)

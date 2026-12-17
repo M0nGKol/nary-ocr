@@ -1,0 +1,13 @@
+# KhmerEduDoc dev pages (khmeredudoc_dev, validation shard 0) whose transcript belongs to another page.
+# Found on 16 Dec 2026: what the page reader read shares under 30% of its 4-character strings with
+# the transcript, and the first lines show different text; each was checked by eye or by its page
+# number. prepare_pages.py --khmeredudoc marks these pages "mismatch": true; score with and without
+# them (predict_pages.py ... --by mismatch). Pages that are only hard to read are not listed.
+# key                 what the page shows vs what the transcript is
+edudoc-dev-00008      # Royal Gazette page ៦១០៥; transcript is page ៦១០៦
+edudoc-dev-00068      # អារម្ភកថា (introduction); transcript is the បុព្វកថា (foreword) page
+edudoc-dev-00114      # a novel page; transcript is another page of the same novel
+edudoc-dev-00226      # circular economy (សេដ្ឋកិច្ចចក្រា); transcript is about climate finance
+edudoc-dev-00234      # homework cover page; transcript is an addition exercise
+edudoc-dev-00264      # Indonesia lesson objectives; transcript is about Myanmar's peoples
+edudoc-dev-00725      # tax app: "leaving the app"; transcript is the "contact" section

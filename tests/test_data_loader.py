@@ -126,6 +126,58 @@ def test_augmentations_keep_height_and_range():
     assert y.shape == x.shape and y.min() >= 0 and y.max() <= 1
 
 
+def _line_with_ink_at_both_ends(w=300):
+    img = np.full((48, w), 230, np.uint8)
+    img[10:38, 2:12] = 20          # a glyph at the very start
+    img[10:38, w - 12: w - 2] = 20  # and one at the very end
+    img[6:10, 40:200] = 60          # a top vowel band near the box edge
+    return img
+
+
+def test_new_augmentations_are_off_by_default():
+    img = _line_with_ink_at_both_ends()
+    for strength in ["light", "full"]:
+        a = cpu_augment(img, strength, np.random.default_rng(7), "print")
+        b = cpu_augment(img, strength, np.random.default_rng(7), "print", 0.0, box_jitter=0.0, scan=0.0)
+        assert np.array_equal(a, b)
+
+
+def test_box_jitter_keeps_height_and_never_cuts_the_ends():
+    from nary.data.augment import _box_jitter
+    rng = np.random.default_rng(0)
+    img = _line_with_ink_at_both_ends()
+    widths = set()
+    for _ in range(200):
+        out = _box_jitter(img, rng)
+        assert out.shape[0] == 48 and out.dtype == np.uint8
+        ink = np.where((out < 100).any(axis=0))[0]
+        # both end glyphs survive: ink near the left edge and near the right edge
+        assert ink.min() < 0.35 * 48 + 12 and ink.max() > out.shape[1] - 0.35 * 48 - 12
+        widths.add(out.shape[1])
+    assert len(widths) > 20  # the box really changes
+
+
+def test_box_jitter_and_scan_through_cpu_augment():
+    rng = np.random.default_rng(1)
+    img = _line_with_ink_at_both_ends()
+    for modality in ["print", "scene", "handwriting"]:
+        for _ in range(30):
+            out = cpu_augment(img, "full", rng, modality, elastic=0.5, box_jitter=1.0, scan=1.0)
+            assert out.shape[0] == 48 and out.dtype == np.uint8 and out.shape[1] >= 8
+
+
+def test_scan_style_flattens_the_background():
+    from nary.data.augment import _scan_style
+    rng = np.random.default_rng(2)
+    img = _line_with_ink_at_both_ends()
+    img = (img.astype(np.float32) * np.linspace(0.6, 1.0, img.shape[1])[None, :]).astype(np.uint8)  # a shadow
+    for _ in range(20):
+        out = _scan_style(img, rng)
+        assert out.shape == img.shape and out.dtype == np.uint8
+        paper = out[40:46, 60:240]
+        assert paper.mean() > img[40:46, 60:240].mean()  # paper is brighter than the shaded input
+
+
 def test_keep_list_limits_a_source(shards, vocab, tmp_path):
     keep = tmp_path / "keep"
     keep.mkdir()
@@ -142,3 +194,40 @@ def test_scan_reads_every_line_once(shards, vocab):
     from nary.data.shards import make_scan_loader
     keys = [k for b in make_scan_loader(cfg(shards), vocab, ["alpha", "hw"], num_workers=0) for k in b["keys"]]
     assert len(keys) == len(set(keys)) == 120
+
+
+def test_loader_applies_box_jitter_and_scan_only_in_training(shards, vocab):
+    from nary.data.shards import LineDataset
+    aug = {"strength": "full", "gpu": True, "box_jitter": 0.5, "scan": 0.25}
+    train = LineDataset(cfg(shards, augment=aug), vocab, "train")
+    val = LineDataset(cfg(shards, augment=aug), vocab, "val")
+    assert (train.box_jitter, train.scan) == (0.5, 0.25)
+    assert val.strength == "none"  # validation lines are never augmented, whatever the config says
+    batches = 0
+    for b in make_loader(cfg(shards, augment=aug), vocab, "train", num_workers=0):
+        assert b["images"].shape[2] == 48
+        batches += 1
+        if batches == 3:
+            break
+    assert batches == 3
+
+
+def test_dot_leaders_collapse_so_long_runs_are_trainable(tmp_path, vocab):
+    (tmp_path / "lead").mkdir()
+    path = tmp_path / "lead" / "train-000000.tar"
+    text = "ឈ្មោះ៖ " + "." * 60          # 60 dots need 119 CTC frames; a 200 px line has 25
+    with tarfile.open(path, "w") as tf:
+        for i in range(8):
+            key = f"lead_{i:09d}_0000"
+            webp = cv2.imencode(".webp", np.full((48, 200), 230, np.uint8))[1].tobytes()
+            meta = json.dumps({"key": key, "text": text, "modality": "print", "split": "train"}).encode()
+            for ext, data in (("webp", webp), ("json", meta)):
+                ti = tarfile.TarInfo(f"{key}.{ext}")
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+    base = dict(sources=[{"name": "lead", "lines": 1}], limit_lines=8)
+    kept = [t for b in make_loader(cfg(tmp_path, leaders="collapse", **base), vocab, "train", num_workers=0)
+            for t in b["texts"]]
+    assert kept and set(kept) == {"ឈ្មោះ៖ …"}
+    with pytest.raises(Exception):    # kept as written, every line is dropped: nothing to batch
+        next(iter(make_loader(cfg(tmp_path, leaders="keep", **base), vocab, "train", num_workers=0)))

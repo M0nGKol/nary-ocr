@@ -6,14 +6,17 @@
     python scripts/predict.py --onnx outputs/onnx/phase2_small --all     # the exported reader (int8)
 
 Each labels.jsonl row needs "key" and "image" (a path relative to the labels file). Lines are
-scaled to 48 px, put in their width bucket (squeezed at most 1.25x; wider lines keep their width),
+scaled to 48 px (with --box-jitter SEED also re-cropped as a text detector might, the same crop
+for a key every time: nary.data.augment._box_jitter), put in their width bucket (squeezed at most 1.25x; wider lines keep their width),
 and read with greedy CTC, or with the decoder (--decoder). The prediction file is key<TAB>text,
 the format nary.evaluate reads; --all reads KHOB and every set under data/testsets, scores each
-with nary.evaluate (both KHOB CER and standard CER) and writes outputs/preds/<run>/summary.json.
+with nary.evaluate (both KHOB CER and standard CER) and writes outputs/preds/<run>/summary.json;
+--dev does the same for the dev sets in data/devsets (scripts/make_devsets.py), into summary_dev.json.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -42,13 +45,24 @@ def load_line(path: Path) -> np.ndarray:
     return cv2.resize(img, (max(8, round(w * HEIGHT / h)), HEIGHT), interpolation=cv2.INTER_AREA)
 
 
-def batches(rows: list[dict], root: Path, budget: int, squeeze: float | None = None, stretch: float = 1.0):
+def jitter(img: np.ndarray, key: str, seed: int) -> np.ndarray:
+    """A detector-style re-crop that depends only on (seed, key), so every run reads the same lines."""
+    from nary.data.augment import _box_jitter
+    s = int(hashlib.sha1(f"{seed}:{key}".encode()).hexdigest()[:8], 16)
+    return _box_jitter(img, np.random.default_rng(s))
+
+
+def batches(rows: list[dict], root: Path, budget: int, squeeze: float | None = None, stretch: float = 1.0,
+            box_jitter: int | None = None):
     """squeeze: how much a line may be narrowed to fit a width bucket (training uses 1.25; 1.0 = never);
-    stretch: widen every line by this factor first, so dense lines get more CTC frames."""
+    stretch: widen every line by this factor first, so dense lines get more CTC frames;
+    box_jitter: a seed to re-crop every line as a detector might (None: the crops as given)."""
     from nary.data.shards import BUCKETS, HEIGHT, SQUEEZE, bucket_width, fit
     items = []
     for r in rows:
         img = load_line(root / r["image"])
+        if box_jitter is not None:
+            img = jitter(img, r["key"], box_jitter)
         if stretch != 1.0:
             img = cv2.resize(img, (max(8, round(img.shape[1] * stretch)), HEIGHT), interpolation=cv2.INTER_CUBIC)
         b = bucket_width(img.shape[1], BUCKETS, SQUEEZE if squeeze is None else squeeze) \
@@ -69,14 +83,14 @@ def batches(rows: list[dict], root: Path, budget: int, squeeze: float | None = N
 @torch.no_grad()
 def predict(model, vocab, rows, root: Path, modality: str, device: str, decoder: bool = False,
             budget: int = 6_291_456, squeeze: float | None = None, stretch: float = 1.0,
-            density: dict | None = None) -> dict[str, str]:
+            density: dict | None = None, box_jitter: int | None = None) -> dict[str, str]:
     """density: if given, filled with (share of non-blank CTC frames, mean top probability of those
     frames) per line; a share near 1 means the line has about as many characters as frames."""
     from nary.model.nary import MODALITIES
     from nary.vocab import BOS, EOS
     tag = MODALITIES.index(modality)
     out = {}
-    for keys, images, widths in batches(rows, root, budget, squeeze, stretch):
+    for keys, images, widths in batches(rows, root, budget, squeeze, stretch, box_jitter):
         x = (images.to(device).float() / 255.0) * 2 - 1
         mod = torch.full((len(keys),), tag, dtype=torch.long, device=device)
         o = model(x, mod, widths.to(device))
@@ -112,6 +126,9 @@ def main() -> None:
     ap.add_argument("--modality", default="generic", help="print, scene, handwriting, whiteboard, generic")
     ap.add_argument("--out", help="prediction file for --labels")
     ap.add_argument("--all", action="store_true", help="KHOB and every set under data/testsets")
+    ap.add_argument("--dev", action="store_true", help="every dev set in data/devsets (scripts/make_devsets.py)")
+    ap.add_argument("--box-jitter", type=int, default=None, metavar="SEED",
+                    help="re-crop every line as a text detector might (same crop per key and seed); --ckpt only")
     ap.add_argument("--decoder", action="store_true", help="read with the decoder instead of CTC")
     ap.add_argument("--raw", action="store_true", help="raw weights instead of the EMA")
     ap.add_argument("--out-dir", default="outputs/preds")
@@ -124,6 +141,8 @@ def main() -> None:
     from nary.evaluate import report
     if bool(a.ckpt) == bool(a.onnx):
         raise SystemExit("give --ckpt or --onnx")
+    if a.box_jitter is not None and a.onnx:
+        raise SystemExit("--box-jitter works with --ckpt only")
     if a.onnx:
         from nary.infer import Reader
         reader = Reader(a.onnx, int8=not a.fp32)
@@ -133,14 +152,24 @@ def main() -> None:
         dev = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
         model, cfg, vocab = model_from_checkpoint(a.ckpt, ema=not a.raw, map_location=dev)
         run = (cfg.get("run_name") or cfg.model.name) + ("_decoder" if a.decoder else "") + (f"_{a.tag}" if a.tag else "")
+        if a.box_jitter is not None:
+            run += f"_jitter{a.box_jitter}"
     squeeze = 1.0 if a.no_squeeze else None
     jobs = []
     if a.all:
         jobs = [(n, ROOT / p, m, Path(a.out_dir) / run / f"{n}.tsv") for n, (p, m) in SETS.items() if (ROOT / p).exists()]
+    elif a.dev:
+        jobs = []
+        for lab in sorted((ROOT / "data" / "devsets").glob("*/labels.jsonl")):
+            first = json.loads(lab.read_text(encoding="utf-8").splitlines()[0])
+            jobs.append((f"dev_{lab.parent.name}", lab, first.get("modality", "print"),
+                         Path(a.out_dir) / run / f"dev_{lab.parent.name}.tsv"))
+        if not jobs:
+            raise SystemExit("no dev sets: run scripts/make_devsets.py first")
     elif a.labels:
         jobs = [(Path(a.labels).parent.name, Path(a.labels), a.modality, Path(a.out or Path(a.out_dir) / run / "preds.tsv"))]
     else:
-        raise SystemExit("give --labels (and --out) or --all")
+        raise SystemExit("give --labels (and --out), --all or --dev")
     summary = {}
     for name, labels, modality, out in jobs:
         rows = [json.loads(line) for line in labels.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -149,12 +178,13 @@ def main() -> None:
             preds = dict(zip([r["key"] for r in rows], reader.read([labels.parent / r["image"] for r in rows], mod)))
         else:
             mod, dens = modality, {}
-            preds = predict(model, vocab, rows, labels.parent, modality, dev, a.decoder, squeeze=squeeze, density=dens)
+            preds = predict(model, vocab, rows, labels.parent, modality, dev, a.decoder, squeeze=squeeze, density=dens,
+                            box_jitter=a.box_jitter)
         if a.stretch_retry and not a.decoder and not a.onnx:
             again = [r for r in rows if dens.get(r["key"], (0, 0))[0] >= a.dense]
             wd: dict = {}
             wide = predict(model, vocab, again, labels.parent, modality, dev, squeeze=1.0,
-                           stretch=a.stretch_retry, density=wd) if again else {}
+                           stretch=a.stretch_retry, density=wd, box_jitter=a.box_jitter) if again else {}
             longer = {k: t for k, t in wide.items()
                       if len(t) > len(preds.get(k, "")) and wd[k][1] >= dens[k][1]}
             preds.update(longer)
@@ -168,8 +198,8 @@ def main() -> None:
         scores = report(str(out), str(labels), field, str(out.with_suffix(".worst.tsv")), seen_keys=seen)
         summary[name] = {k: scores[k] for k in ("ALL", "ALL (no blank crops)", "ALL (text seen in training)",
                                                 "ALL (text not seen in training)") if k in scores}
-    if a.all:
-        path = Path(a.out_dir) / run / "summary.json"
+    if a.all or a.dev:
+        path = Path(a.out_dir) / run / ("summary.json" if a.all else "summary_dev.json")
         path.write_text(json.dumps(summary, indent=1), encoding="utf-8")
         print(f"\nsummary -> {path}")
 

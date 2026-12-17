@@ -1,0 +1,54 @@
+# Text-line detector (Phase 1, step 4): python -m nary.detect.train trainer=l4 data_root=/content/data
+defaults:
+  - trainer: mac
+  - _self_
+
+task: detect
+seed: 1234
+data_root: .              # folders below are relative to this; /content on Colab
+run_name: detect_small    # checkpoints in checkpoint.dir/<run_name> and <hub_repo>/<run_name>/
+log_dir: outputs/logs
+print_every_n_steps: 200
+log_every_n_steps: 50
+
+model:
+  name: detect_small
+  size: small             # small (1.2M parameters) or tiny (0.4M)
+
+data:
+  sources:                # page folders (nary.detect.data); weight = share of training samples
+    - {name: rendered, path: ../khmer-renderer/data/pages/train_v1, weight: 0.75}
+    - {name: darayut, path: data/detect/darayut, weight: 0.25}
+  crop: 640
+  long_side: [768, 1536]  # page long side before cropping (text size range)
+  batch_size: 16
+  workers: 8
+  val_pages: 300
+  val_long_side: 1024
+  val_batch_size: 4
+  max_pages: null         # cut every source to this many pages (smoke tests)
+
+optim:
+  lr: 2.0e-3
+  betas: [0.9, 0.999]
+  weight_decay: 0.01
+  grad_clip_norm: 10
+  ema_decay: 0.999
+
+schedule:
+  max_steps: 30000
+  warmup_fraction: 0.03
+  final_lr_fraction: 0.01
+
+eval:
+  every_n_steps: 2000
+
+post:                     # nary.detect.postprocess.boxes
+  thresh: 0.3
+  box_thresh: 0.5
+  min_core: 1.5
+
+checkpoint:
+  dir: checkpoints
+  every_minutes: 20
+  hub_repo: null          # e.g. Nary-ocr/nary-ocr-ckpt (private)

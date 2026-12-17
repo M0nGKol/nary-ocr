@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
 import html
 import io
@@ -43,6 +44,7 @@ REV = {
     "Thareah/khmer-handwriting": "a49c65ba898e2864f4dd3c85ce00e21519ceccaf",
     "krotreaksmey/khmer-math-textbook": "d0cbdbac5f239694b09011bd461178a39a75c28c",
     "krotreaksmey/khmer-text-book": "5b5e8444f327bf188fba5fabfd73c453930fa09f",
+    "krotreaksmey/khmer-math-textbook_v2": "6c1126b1a9fd37efbb4e064e9829fd15b0827744",
 }
 
 
@@ -340,16 +342,55 @@ def textbook_lines(id_col: str, text_col: str):
     return lines
 
 
+def math_v2_lines(row, meta, ctx):
+    """krotreaksmey/khmer-math-textbook_v2: image + label, one line per row. Most image names are the
+    khmer-text-book ids (vinheasamathG12-000004.png): their page decides the split, as for
+    khmer-text-book, so splits/textbook_val.txt pages stay validation in both. The newer crop_NNNNNN
+    names restart in every file and have no page: 2% of them (by file + name) are validation. The id
+    is file stem + name. LaTeX follows the khmer-text-book rules, and a line whose text is already
+    in khmer-text-book is dropped (same MoEYS books; the text-book copy is the checked one)."""
+    im = row["image"]
+    name = im.get("path") or str(meta["row"])
+    lid = f"{Path(meta['file']).stem}/{name}"
+    text, why = textbook_label(row["label"])
+    if why is None and normalize(text) in ctx.get("text_book_texts", ()):
+        why = "same text in khmer-text-book"
+    if re.match(r"crop_\d+\.\w+$", name):
+        split = "val" if stable_val(lid, 20) else "train"
+    else:
+        split = "val" if textbook_page(name) in ctx["textbook_val"] else "train"
+    return [Line(lid, text if text is not None else row["label"], split, open_image(im["bytes"]), im["bytes"], drop=why)]
+
+
+def text_book_texts() -> dict:
+    """Normalized text of every khmer-text-book line (train and val), from its collected labels:
+    data/labels/text_book.jsonl.gz, or labels/ in the private shards repo."""
+    p = ROOT / "data/labels/text_book.jsonl.gz"
+    if not p.exists():
+        from huggingface_hub import hf_hub_download
+        p = Path(hf_hub_download(PUSH_REPO, "labels/text_book.jsonl.gz", repo_type="dataset"))
+    with gzip.open(p, "rt", encoding="utf-8") as f:
+        texts = {normalize(json.loads(line)["text"]) for line in f}
+    print(f"khmer-text-book: {len(texts):,} distinct texts to skip")
+    return {"text_book_texts": texts}
+
+
 def nary_synth_lines(row, meta, ctx):
     js = json.loads(row["json"])
     return [Line(row["key"], js["text"], meta["split"], open_image(row["webp"]), row["webp"])]
 
 
-def _nary_synth_chunks():
-    from huggingface_hub import hf_hub_download
-    man = json.load(open(hf_hub_download("Nary-ocr/nary-synth", "manifest.json", repo_type="dataset"), encoding="utf-8"))
-    return [Chunk(_hf("Nary-ocr/nary-synth", s["file"]), s["lines"], meta={"split": "val" if s["split"] == "val" else "train"})
-            for s in sorted(man["shards"], key=lambda s: s["file"])]
+def _rendered_chunks(repo: str):
+    """A khmer-renderer line set packed by make_shards.py (tar shards + manifest.json) on the Hub."""
+    def chunks():
+        from huggingface_hub import hf_hub_download
+        man = json.load(open(hf_hub_download(repo, "manifest.json", repo_type="dataset"), encoding="utf-8"))
+        return [Chunk(_hf(repo, s["file"]), s["lines"], meta={"split": "val" if s["split"] == "val" else "train"})
+                for s in sorted(man["shards"], key=lambda s: s["file"])]
+    return chunks
+
+
+_nary_synth_chunks = _rendered_chunks("Nary-ocr/nary-synth")
 
 
 @dataclass
@@ -364,6 +405,32 @@ class Source:
     cap_copies: int | None = None
     ctx: object = None
     text_leak: bool = True
+    no_push: str | None = None   # why this source must never be uploaded (its terms), if so
+
+
+EDUDOC_PSEUDO = Path(os.environ.get("NARY_EDUDOC_PSEUDO", ROOT / "data" / "pseudo" / "edudoc"))
+
+
+def _local_parquet_chunks(folder: Path, **meta):
+    def chunks():
+        import pyarrow.parquet as pq
+        files = sorted(Path(folder).glob("part-*.parquet"))
+        if not files:
+            raise SystemExit(f"no part-*.parquet in {folder}: run scripts/pseudo_edudoc.py first")
+        out = []
+        for f in files:
+            md, start = pq.ParquetFile(f).metadata, 0
+            for rg in range(md.num_row_groups):
+                n = md.row_group(rg).num_rows
+                out.append(Chunk(str(f), n, rg, {"repo": "local", "file": f.name, "start": start, **meta}))
+                start += n
+        return out
+    return chunks
+
+
+def read_local_chunk(ch: Chunk, columns: list[str] | None) -> list[dict]:
+    import pyarrow.parquet as pq
+    return pq.ParquetFile(ch.path).read_row_group(ch.rg, columns=columns).to_pylist()
 
 
 def _pq(repo, pattern, **meta):
@@ -375,6 +442,10 @@ SOURCES = {
                        line_rows("text", split_fn=lambda m: m.get("split", "train"))),
     "nary_synth": Source("Nary-ocr/nary-synth", "print", _nary_synth_chunks, nary_synth_lines,
                          read=lambda ch, cols: read_tar(ch), cap_copies=100),
+    # fill-in lines with dot leaders (khmer-renderer render.py --mix leader=1); labels keep every dot,
+    # train with data.leaders: collapse
+    "nary_leaders": Source("Nary-ocr/nary-leaders", "print", _rendered_chunks("Nary-ocr/nary-leaders"), nary_synth_lines,
+                           read=lambda ch, cols: read_tar(ch), cap_copies=20),
     "khmersynthetic1m": Source("SoyVitou/KhmerSynthetic1M", "print", _pq("SoyVitou/KhmerSynthetic1M", r"data/train-.*\.parquet"),
                                line_rows("label", id_fn=lambda r, m: str(r["id"]),
                                          split_fn=lambda m, r: "val" if stable_val(str(r["id"]), 2) else "train")),
@@ -393,11 +464,20 @@ SOURCES = {
     "text_book": Source("krotreaksmey/khmer-text-book", "print",
                         _pq("krotreaksmey/khmer-text-book", r"[a-z0-9_]+/(train|test)-.*\.parquet"),
                         textbook_lines("image_id", "text"), columns=["image", "text", "image_id"], cap_copies=20),
+    "math_textbook_v2": Source("krotreaksmey/khmer-math-textbook_v2", "print",
+                               _pq("krotreaksmey/khmer-math-textbook_v2", r"data/train-.*\.parquet"), math_v2_lines,
+                               columns=["image", "label"], cap_copies=20, ctx=text_book_texts),
     "khmerst": Source("KrorngAI/KhmerST", "scene", lambda: _with_base(_pq("KrorngAI/KhmerST", r"data/train-.*\.parquet")()),
                       khmerst_lines),
     "wild_khmer": Source("vichetkao/wild_khmer", "scene",
                          _pq("vichetkao/wild_khmer", r"data/wild_khmer_train\.parquet", part="train"), wild_khmer_lines),
     "thareah": Source("Thareah/khmer-handwriting", "handwriting", _thareah_chunks, thareah_lines, read=thareah_read),
+    "edudoc_pseudo": Source("CADT-IDRI/KhmerEduDoc (pseudo-labelled lines, local)", "print",
+                            _local_parquet_chunks(EDUDOC_PSEUDO),
+                            line_rows("text", id_fn=lambda r, m: r["id"], split_fn=lambda m, r: r["split"]),
+                            read=read_local_chunk, columns=["id", "split", "image", "text"],
+                            no_push="KhmerEduDoc's terms forbid re-uploading its pages or transcripts: keep these "
+                                    "shards on your own disks"),
     "soyvitou_hw": Source("SoyVitou/khmer-handwritten-dataset-4.2k", "handwriting",
                           _pq("SoyVitou/khmer-handwritten-dataset-4.2k", r"\w+set\.parquet"), soyvitou_hw_lines),
 }
@@ -405,11 +485,12 @@ SOURCES = {
 
 EXCLUDED = {
     "math_textbook": "krotreaksmey/khmer-math-textbook is not used: about 30% of checked labels were wrong, and "
-                     "its lines shared with khmer-text-book have corrected labels there (decided 2026-12-12).",
+                     "its lines shared with khmer-text-book have corrected labels there (decided 2026-12-12). "
+                     "Its re-labelled successor is the math_textbook_v2 source.",
 }
 
 
-SYNTHETIC = ("chanrith", "nary_synth", "khmersynthetic1m", "newspaper", "kimkosal", "lazygreed", "sokheng",
+SYNTHETIC = ("chanrith", "nary_synth", "nary_leaders", "khmersynthetic1m", "newspaper", "kimkosal", "lazygreed", "sokheng",
              "soyvitou_printed")
 for _k in SYNTHETIC:
     SOURCES[_k].text_leak = False
@@ -608,6 +689,8 @@ def run(name: str, out: Path, limit: int | None = None, do_push: bool = False, w
     odir.mkdir(parents=True, exist_ok=True)
     state_path = odir / "state.json"
     api = None
+    if do_push and src.no_push:
+        raise SystemExit(f"--push refused for {name}: {src.no_push}")
     if do_push:
         from huggingface_hub import HfApi, hf_hub_download
         api = HfApi(); ensure_private(api)

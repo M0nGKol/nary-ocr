@@ -11,7 +11,7 @@ Results: [docs/results.md](docs/results.md).
 ```bash
 pip install git+https://github.com/M0nGKol/nary-ocr
 hf download Nary-ocr/nary-ocr-small --local-dir nary-ocr-small
-nary line.png --model nary-ocr-small              # one text line per image
+nary line.png --lines --model nary-ocr-small      # one text line per image
 ```
 
 - Reads one cropped line of Khmer text (with English and numbers) and returns the text.
@@ -19,6 +19,31 @@ nary line.png --model nary-ocr-small              # one text line per image
   the consonant are handled as one unit.
 - Small (8.0M parameters for reading; 14 MB as int8 ONNX) runs on a laptop CPU in about 10-50 ms per line.
 - One model for printed documents, scene photos and handwriting, with a modality hint.
+
+## Read whole pages (v0.2)
+
+```python
+import nary
+page = nary.read_page("letter.jpg")      # path, PIL image or numpy array
+print(page.to_text())                    # lines in reading order; page.to_markdown(), page.to_json()
+for line in page.lines:                  # {id, polygon, text, confidence, order}
+    print(line["confidence"], line["text"])
+pages = nary.read_pdf("report.pdf", pages="1-3")   # needs pip install pypdfium2
+```
+
+```bash
+nary letter.jpg --format md
+nary report.pdf --pages 1-3 --format json --out results/
+nary sign.jpg --modality scene
+nary letter.jpg --region 0,0,1200,400    # only part of the page
+```
+
+A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,
+forms, letter headers), and the line reader reads each one. `confidence` is the chance that the line
+is read right ([docs/CONFIDENCE.md](docs/CONFIDENCE.md)). PDF pages with a Khmer text layer use it
+directly; other pages, and text layers that look like legacy fonts (Limon, ABC), are read from the
+image. Page scores: [docs/PAGES.md](docs/PAGES.md). Until v0.2 is published, pass `--model` and
+`--detector` (local folders) as the Hub repo does not have the detector yet.
 
 ## Setup
 
@@ -104,7 +129,7 @@ also occurs in the training text, including partial overlaps the build filters d
 ```bash
 python -m nary.export --ckpt Nary-ocr/nary-ocr-ckpt:phase2_small/last.ckpt --out outputs/onnx/phase2_small
 python scripts/bench_cpu.py --model outputs/onnx/phase2_small --shards data/shards --sources newspaper
-nary line.png --model outputs/onnx/phase2_small
+nary line.png --lines --model outputs/onnx/phase2_small
 ```
 
 The export keeps only the CTC path (the decoder is a training aid), folds the compositional

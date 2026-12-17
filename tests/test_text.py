@@ -62,3 +62,12 @@ def test_same_rules_as_renderer():
     for name in ("BASE", "TAIL"):
         exec(re.search(rf"^{name} = .*$", src, re.M).group(0), ns)
     assert re.compile(f"{ns['BASE']}{ns['TAIL']}*|.", re.S).pattern == CLUSTER_RE.pattern
+
+
+def test_collapse_leaders():
+    from nary.text import collapse_leaders
+    assert collapse_leaders("ឈ្មោះសិស្ស៖ ............ ថ្នាក់ទី៖ ១១ក") == "ឈ្មោះសិស្ស៖ … ថ្នាក់ទី៖ ១១ក"
+    assert collapse_leaders("ឈ្មោះ៖ . . . . . . ថ្ងៃ") == "ឈ្មោះ៖ … ថ្ងៃ"
+    assert collapse_leaders("A__________B") == "A…B"
+    assert collapse_leaders("ក ... ខ") == "ក ... ខ" and collapse_leaders("១.៥ គ.ម") == "១.៥ គ.ម"
+    assert collapse_leaders("……………… ៖ ____") == "… ៖ …" and collapse_leaders("___") == "___"

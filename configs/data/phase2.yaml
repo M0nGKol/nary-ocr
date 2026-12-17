@@ -9,6 +9,7 @@ pin_memory: true
 persistent_workers: true
 prefetch_factor: 4
 generic_tag_prob: 0.2
+leaders: keep             # collapse: every dot leader (4+ dots/underscores) is trained as one "…" (nary.text.collapse_leaders)
 augment: {strength: full, gpu: true, handwriting: {elastic: 0.5}}
 lines_per_epoch: 400000
 shard_root: ${data_root}/shards

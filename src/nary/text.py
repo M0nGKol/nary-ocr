@@ -53,5 +53,18 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# A dot leader: 4 or more dots, underscores, ellipses or middle dots, spaces allowed between them
+# (a fill-in blank such as "ឈ្មោះ៖ ............"). The reader cannot write such a run out: CTC needs
+# a blank frame between two equal units, so n dots need 2n - 1 frames, and a frame is 8 image
+# columns at 48 px height, wider than one dot. Training (data.leaders: collapse) and scoring
+# (nary.pages, leaders="collapse") write every leader as one "…".
+LEADER_RE = re.compile(r"(?:[._\u2026\u00b7\u2025]\s?){4,}")
+
+
+def collapse_leaders(text: str) -> str:
+    """Every dot leader as one "…" (keeps the spaces around it)."""
+    return re.sub(r" {2,}", " ", LEADER_RE.sub(lambda m: "… " if m.group(0).endswith(" ") else "…", text)).strip()
+
+
 def is_khmer(text: str) -> bool:
     return bool(KHMER_RE.search(text))

@@ -6,9 +6,17 @@
 A line is scaled to 48 px high and fitted to its width bucket the way training does (squeezed
 at most 1.25x, otherwise padded on the right with its own background; wider lines are padded to a
 multiple of 128). Lines of the same bucket are read in one batch; decoding is greedy CTC.
-Dense lines (most CTC frames used) are read again at twice the width, unsqueezed; that read is
-kept if it is longer and at least as sure: a line with more characters than frames loses some
-otherwise, while a stretched tilted line can come out longer but wrong.
+Dense lines (at least 75% of CTC frames used) are read again at twice the width, unsqueezed; that
+read is kept if it is longer and at least as sure: a line with more characters than frames loses
+some otherwise, while a stretched tilted line can come out longer but wrong. (The threshold was
+0.6 in v0.1; on the dev pages 0.75 reads as well (newspaper line CER 3.22% vs 3.24%) and spends 45%
+less time reading newspaper pages, where a third of the lines passed 0.6.)
+
+Each line also gets a confidence: the chance that the whole line is read exactly right. Raw scores
+come from the CTC frames (mean and lowest top probability of the character frames, mean log top
+probability of all frames) and the line's length; scripts/calibrate.py fits a small logistic model
+on dev lines and stores it in the model folder's nary.json ("calibration"). Without it the
+confidence is the mean top probability of the character frames, which is not calibrated.
 """
 from __future__ import annotations
 
@@ -36,7 +44,7 @@ def to_height(img: np.ndarray) -> np.ndarray:
 def prepare(img: np.ndarray, stretch: float = 1.0) -> tuple[np.ndarray, int, int]:
     """(48, w) uint8 -> (48, bucket) uint8, the real width, the bucket. stretch > 1 widens the line
     first and never squeezes it."""
-    from .data.shards import bucket_width, fit
+    from .lines import bucket_width, fit
     if stretch != 1.0:
         img = cv2.resize(img, (max(8, round(img.shape[1] * stretch)), HEIGHT), interpolation=cv2.INTER_CUBIC)
     w = img.shape[1]
@@ -47,7 +55,7 @@ def prepare(img: np.ndarray, stretch: float = 1.0) -> tuple[np.ndarray, int, int
 
 class Reader:
     def __init__(self, model_dir: str | Path, int8: bool = True, threads: int = 0,
-                 stretch: float = 2.0, dense: float = 0.6):
+                 stretch: float = 2.0, dense: float = 0.75):
         import onnxruntime as ort
 
         from .vocab import Vocab
@@ -62,8 +70,9 @@ class Reader:
         self.modalities = self.meta.get("modalities", ["print"])
         self.stretch, self.dense = stretch, dense
 
-    def run(self, images: np.ndarray, widths: np.ndarray, modality: str = "print") -> list[tuple[str, float, float]]:
-        """Texts, the share of their CTC frames that are not blank, and the mean top probability of those."""
+    def run(self, images: np.ndarray, widths: np.ndarray, modality: str = "print") -> list[tuple]:
+        """Per line: text, the share of its CTC frames that are not blank, the mean top probability
+        of those, and the raw confidence scores (scores())."""
         from .vocab import BLANK
         m = np.full(len(images), self.modalities.index(modality), np.int64)
         logits, lengths = self.session.run(None, {"images": images[:, None], "modality": m,
@@ -75,11 +84,11 @@ class Reader:
         for row, q, k in zip(ids, top, lengths):
             nb = row[:k] != BLANK
             out.append((self.vocab.ctc_decode(row[:k].tolist()), float(nb.mean()) if k else 0.0,
-                        float(q[:k][nb].mean()) if nb.any() else 0.0))
+                        float(q[:k][nb].mean()) if nb.any() else 0.0, scores(q[:k], nb)))
         return out
 
-    def _batched(self, lines: list, modality: str, batch: int) -> list[tuple[str, float, float]]:
-        out: list = [("", 0.0, 0.0)] * len(lines)
+    def _batched(self, lines: list, modality: str, batch: int) -> list[tuple]:
+        out: list = [("", 0.0, 0.0, {})] * len(lines)
         order = sorted(range(len(lines)), key=lambda i: lines[i][2])
         i = 0
         while i < len(order):
@@ -92,6 +101,10 @@ class Reader:
         return out
 
     def read(self, images, modality: str = "print", batch: int = 32) -> list[str]:
+        return [r["text"] for r in self.read_scored(images, modality, batch)]
+
+    def read_scored(self, images, modality: str = "print", batch: int = 32) -> list[dict]:
+        """Per line {"text", "confidence", "scores", "reread"} (reread: the 2x-wide read was kept)."""
         gray = []
         for im in images:
             img = cv2.imread(str(im), cv2.IMREAD_GRAYSCALE) if isinstance(im, (str, Path)) else im
@@ -99,14 +112,54 @@ class Reader:
                 raise ValueError(f"cannot read {im}")
             gray.append(to_height(img))
         first = self._batched([prepare(g) for g in gray], modality, batch)
-        out = [t for t, _, _ in first]
+        best, reread = list(first), [False] * len(first)
         if self.stretch and self.stretch != 1.0:
-            again = [i for i, (_, d, _) in enumerate(first) if d >= self.dense]
+            again = [i for i, r in enumerate(first) if r[1] >= self.dense]
             wide = self._batched([prepare(gray[i], self.stretch) for i in again], modality, batch) if again else []
-            for i, (t, _, c) in zip(again, wide):
-                if len(t) > len(out[i]) and c >= first[i][2]:
-                    out[i] = t
+            for i, r in zip(again, wide):
+                if len(r[0]) > len(best[i][0]) and r[2] >= first[i][2]:
+                    best[i], reread[i] = r, True
+        out = []
+        for r, again in zip(best, reread):
+            sc = {"mean": r[2], "dense": r[1], "chars": len(r[0]), **(r[3] if len(r) > 3 else {})}
+            out.append({"text": r[0], "confidence": self.confidence(sc), "scores": sc, "reread": again})
         return out
+
+    def confidence(self, sc: dict) -> float:
+        """Chance that the line is read exactly right (calibrated when nary.json has "calibration")."""
+        cal = getattr(self, "meta", {}).get("calibration")
+        if not cal:
+            return round(float(sc.get("mean", 0.0)), 4)
+        return round(calibrated(sc, cal), 4)
+
+
+FEATURES = ("mean", "min", "path", "chars")
+
+
+def calibrated(sc: dict, cal: dict) -> float:
+    """sigmoid(sum of weight * feature + bias): a logistic model fitted by scripts/calibrate.py."""
+    z = cal["bias"] + sum(w * feature(sc, f) for f, w in zip(cal["features"], cal["weights"]))
+    return float(1.0 / (1.0 + math.exp(-max(min(z, 50.0), -50.0))))
+
+
+def scores(top: np.ndarray, nb: np.ndarray) -> dict:
+    """Raw confidence scores of one line from its CTC frames: top = top probability per frame,
+    nb = frame is not blank. min: lowest top probability of a character frame; path: mean log top
+    probability over all frames (the best path's probability per frame)."""
+    if not len(top):
+        return {"min": 0.0, "path": -20.0}
+    return {"min": float(top[nb].min()) if nb.any() else 0.0,
+            "path": float(np.log(np.maximum(top, 1e-9)).mean())}
+
+
+def feature(sc: dict, name: str) -> float:
+    """A calibration input: log of the mean / lowest character-frame probability, path, or the log
+    of the number of characters read (longer lines have more chances to hold one mistake)."""
+    if name == "path":
+        return float(sc.get("path", -20.0))
+    if name == "chars":
+        return float(math.log(max(int(sc.get("chars", 1)), 1)))
+    return float(math.log(max(float(sc.get(name, 0.0)), 1e-6)))
 
 
 def read(images, model_path: str | None = None, modality: str = "print") -> list[str]:

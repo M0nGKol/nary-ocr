@@ -86,6 +86,46 @@ def test_math_textbook_copy_of_a_text_book_line_is_dropped():
     assert pd.textbook_lines("image.path", "label")(other, {}, ctx)[0].drop is None
 
 
+def test_math_v2_lines_ids_latex_and_text_book_copies():
+    pic = _png(Image.new("RGB", (200, 40), "white"))
+    meta = {"file": "data/train-00003-of-00015.parquet", "row": 7}
+    ctx = {**pd.W["ctx"], "text_book_texts": {pd.normalize("លីមីតនៃអនុគមន៍")}}
+    row = {"image": {"path": "crop_000036.png", "bytes": pic}, "label": "$B$ : ក"}
+    (ln,) = pd.math_v2_lines(row, meta, ctx)
+    assert ln.id == "train-00003-of-00015/crop_000036.png"
+    assert (ln.text, ln.drop) == ("B : ក", None) and ln.split in ("train", "val")
+    hard = {"image": {"path": "crop_000037.png", "bytes": pic}, "label": "$\\lim_{x \\to 0} f(x)$ ក"}
+    assert pd.math_v2_lines(hard, meta, ctx)[0].drop == "LaTeX: complex formula"
+    copy = {"image": {"path": "crop_000038.png", "bytes": pic}, "label": "លីមីតនៃអនុគមន៍"}
+    assert pd.math_v2_lines(copy, meta, ctx)[0].drop == "same text in khmer-text-book"
+
+
+def test_math_v2_named_lines_follow_the_textbook_val_pages():
+    pic = _png(Image.new("RGB", (60, 20), "white"))
+    meta = {"file": "data/train-00000-of-00015.parquet", "row": 0}
+    ctx = {**pd.W["ctx"], "textbook_val": {"vinheasamathG12#0"}}
+    row = {"image": {"path": "vinheasamathG12-000003.png", "bytes": pic}, "label": "ក"}
+    assert pd.math_v2_lines(row, meta, ctx)[0].split == "val"
+    row = {"image": {"path": "vinheasamathG12-000103.png", "bytes": pic}, "label": "ក"}
+    assert pd.math_v2_lines(row, meta, ctx)[0].split == "train"
+
+
+def test_math_v2_crop_names_val_split_is_stable_and_about_two_percent():
+    pic = _png(Image.new("RGB", (60, 20), "white"))
+    meta = {"file": "data/train-00000-of-00015.parquet", "row": 0}
+    splits = [pd.math_v2_lines({"image": {"path": f"crop_{i:06d}.png", "bytes": pic}, "label": "ក"}, meta, pd.W["ctx"])[0].split
+              for i in range(3000)]
+    again = [pd.math_v2_lines({"image": {"path": f"crop_{i:06d}.png", "bytes": pic}, "label": "ក"}, meta, pd.W["ctx"])[0].split
+             for i in range(3000)]
+    assert splits == again and 0.01 < splits.count("val") / 3000 < 0.03
+
+
+def test_math_v2_is_registered_with_its_rules():
+    src = pd.SOURCES["math_textbook_v2"]
+    assert src.modality == "print" and src.cap_copies == 20 and src.text_leak
+    assert src.ctx is pd.text_book_texts and "krotreaksmey/khmer-math-textbook_v2" in pd.REV
+
+
 def test_wild_box_is_top_left_bottom_right_on_a_0_1000_scale():
     x0, y0, x1, y1 = pd.wild_box([568, 96, 913, 973], 967, 475)
     assert (round(x0), round(y0), round(x1), round(y1)) == (93, 270, 941, 434)
@@ -335,3 +375,9 @@ def test_stable_val_is_fixed_and_about_the_right_share():
     share = sum(pd.stable_val(k, 2) for k in keys) / len(keys)
     assert 0.0015 < share < 0.0025
     assert [pd.stable_val(k, 2) for k in keys[:500]] == [pd.stable_val(k, 2) for k in keys[:500]]
+
+
+def test_nary_leaders_source():
+    import prepare_datasets as pd
+    s = pd.SOURCES["nary_leaders"]
+    assert s.repo == "Nary-ocr/nary-leaders" and s.text_leak is False and s.no_push is None

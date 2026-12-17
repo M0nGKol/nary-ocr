@@ -1,0 +1,16 @@
+# @package _global_
+# Retrain step 1 (one change): Phase 2 exactly as `phase2`, plus two CPU augmentations, so the reader
+# copes with what a text detector hands it (Page Reader prep).
+#   box_jitter 0.5  half the lines re-cropped as a detector might: too tight (top vowels or
+#                   subscripts cut), too loose, shifted, part of a neighbouring line, wider ends
+#   scan 0.25       a quarter of print lines get a scanner-app look (the KHOB scanner-app gap)
+# Same data, schedule, LR and validation as `phase2`, so its val numbers compare directly.
+# Also compare dev CER with and without --box-jitter (scripts/make_devsets.py, predict.py --dev).
+defaults:
+  - override /data: phase2
+run_name: phase2_aug_${model.name}
+data:
+  augment: {box_jitter: 0.5, scan: 0.25}
+schedule: {epochs: 15, losses: [ctc], mean_width: 570}
+optim: {lr: 3.0e-5}
+init_from: ${checkpoint.hub_repo}:phase1a_${model.name}/last.ckpt

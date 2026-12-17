@@ -1,0 +1,18 @@
+# @package _global_
+# Retrain step 2 (one more change): `phase2_aug` + krotreaksmey/khmer-math-textbook_v2 in the printed
+# slice. Only after its keep list exists: its labels are not reliable (about 15 of 36 wrong in a
+# checked sample), so only lines the release model reads close to the label are used
+# (scripts/score_lines.py + make_keep_lists.py, see docs/RETRAIN.md).
+# math_textbook_v2: set it to the kept line count in the keep report; it only weights the two
+# sources inside the printed slice, whose share of every batch (15%) does not change.
+# Validation is unchanged, so val numbers compare with `phase2` and `phase2_aug`.
+defaults:
+  - override /data: phase2
+run_name: phase2_aug_math_${model.name}
+data:
+  augment: {box_jitter: 0.5, scan: 0.25}
+  slices:
+    printed: {sources: {text_book: 17302, math_textbook_v2: 18000}}
+schedule: {epochs: 15, losses: [ctc], mean_width: 570}
+optim: {lr: 3.0e-5}
+init_from: ${checkpoint.hub_repo}:phase1a_${model.name}/last.ckpt
