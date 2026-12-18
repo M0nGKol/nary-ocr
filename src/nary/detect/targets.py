@@ -6,6 +6,9 @@
     thresh      in [0.3, 0.7]: highest (0.7) on a line's border, falling to 0.3 at distance D from it,
                 where D = SHRINK * line height (the band between core and border grown by D)
     thresh_mask 1 inside that band (border grown by D), else 0
+ignore polygons (untranscribed text) are 0 in both masks. On a partial page (only some text
+boxed) prob_mask is also 0 farther than NEAR line heights from every boxed line, so unboxed text
+elsewhere in the photo is never taught as background.
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ import numpy as np
 from .geometry import SHRINK, line_height, offset, shrink
 
 MIN_HEIGHT = 4.0
+NEAR = 0.35        # line heights around each boxed line where a partial page still teaches background
 T_MIN, T_MAX = 0.3, 0.7
 
 
@@ -25,7 +29,7 @@ def _seg_dist(xs: np.ndarray, ys: np.ndarray, a: np.ndarray, b: np.ndarray) -> n
     return np.hypot(xs - (a[0] + t * ab[0]), ys - (a[1] + t * ab[1]))
 
 
-def make_targets(h: int, w: int, polygons: list[np.ndarray]) -> dict[str, np.ndarray]:
+def make_targets(h: int, w: int, polygons: list[np.ndarray], ignore=(), partial: bool = False) -> dict[str, np.ndarray]:
     prob = np.zeros((h, w), np.float32)
     prob_mask = np.ones((h, w), np.float32)
     thresh = np.zeros((h, w), np.float32)
@@ -60,4 +64,16 @@ def make_targets(h: int, w: int, polygons: list[np.ndarray]) -> dict[str, np.nda
         sub = thresh[cy0:cy1 + 1, cx0:cx1 + 1]
         np.maximum(sub, val, out=sub)
     thresh = thresh * (T_MAX - T_MIN) + T_MIN
+    if partial:
+        near = np.zeros((h, w), np.uint8)
+        for poly in polygons:
+            poly = np.asarray(poly, np.float32).reshape(-1, 2)
+            grown = offset(poly, NEAR * line_height(poly))
+            cv2.fillPoly(near, [(grown if grown is not None else poly).round().astype(np.int32)], 1)
+        prob_mask *= near
+        thresh_mask *= near
+    for poly in ignore:
+        q = np.asarray(poly, np.float32).reshape(-1, 2).round().astype(np.int32)
+        cv2.fillPoly(prob_mask, [q], 0.0)
+        cv2.fillPoly(thresh_mask, [q], 0.0)
     return {"prob": prob, "prob_mask": prob_mask, "thresh": thresh, "thresh_mask": thresh_mask}

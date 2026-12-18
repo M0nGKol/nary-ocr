@@ -45,6 +45,24 @@ section of the model card.
 | [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia), 20231101.km | CC BY-SA 4.0 (Wikipedia) |
 | [nphearum/khmer-raw-text-3M-v2](https://huggingface.co/datasets/nphearum/khmer-raw-text-3M-v2) | only if its license is confirmed |
 
+## v0.3: layout (regions, tables, formulas)
+
+| Dataset | License | Used for | Notes |
+| --- | --- | --- | --- |
+| [docling-project/DocLayNet-v1.2](https://huggingface.co/datasets/docling-project/DocLayNet-v1.2) | CDLA-Permissive-1.0 | Layout pretraining: 11 classes mapped to Nary's labels (`nary.layout.DOCLAYNET`) | No Khmer; teaches layout in general. Converted by `scripts/prepare_layout.py` (grey, true page shape, one copy of double-annotated pages). Credit: Pfitzmann et al., KDD 2022 |
+| [yuntian-deng/im2latex-100k](https://huggingface.co/datasets/yuntian-deng/im2latex-100k) | CC0-1.0 | LaTeX strings only, drawn by khmer-renderer as display formulas on worksheet pages | `prepare_formulas.py` in khmer-renderer keeps the formulas matplotlib mathtext can draw. Credit: Deng et al., ICML 2017 |
+| khmer-renderer pages, labels v2 (own) | (released as a dataset later) | Khmer regions, table cells, form links, stamps, signatures, ornaments | `render_pages.py --extras` |
+
+Checked for v0.3 and not used yet:
+
+| Dataset | Reason |
+| --- | --- |
+| rinabuoy/layout-data-khmer-standardized, -2, -3, -4; rinabuoy/khmer-newspaper-layout-dataset-large | Khmer layout pages, but gated with no license: ask the author first |
+| phonsobon/khmer-text-recognition | Gated, "research and non-commercial use" with no license: ask the author first |
+| khopilot/khmer-education-pdf-cleaned | Tagged CC BY 4.0, but the source book states all rights reserved, and the extracted text is broken (split clusters) |
+| Darayut/khmer-document-synthetic-low-res, Darayut/khmer-scene-text-synthetic-contrast | No license tag |
+| bsmock/pubtables-1m (CDLA-Permissive-2.0) | Usable, but 117 GB; table structure starts rule-based in v0.3, so it waits for a learned table model |
+
 ## Not used, on purpose
 
 | Dataset | Reason |

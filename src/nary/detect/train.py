@@ -85,8 +85,16 @@ class DetectModule(L.LightningModule):
             pred = [{"polygon": q} for q, _ in boxes(prob[i, 0], p.thresh, p.box_thresh, p.min_core)]
             gt_lines = [{"polygon": g} for g in gt]
             m = match(gt_lines, pred)
+            extra = len(pred) - len(m)
+            ign = batch.get("ignore", [[]] * len(batch["polygons"]))[i]
+            if ign and extra:                    # boxes on untranscribed text are not false positives
+                hit = {j for _, j, _ in m}
+                rest = [pred[j] for j in range(len(pred)) if j not in hit]
+                extra -= len(match([{"polygon": g} for g in ign], rest))
+            if batch.get("partial", [False] * len(batch["polygons"]))[i]:
+                extra = 0                        # partly labelled photo: unmatched boxes may be real text
             self._val[0] += len(m)
-            self._val[1] += len(pred) - len(m)
+            self._val[1] += extra
             self._val[2] += len(gt_lines) - len(m)
 
     def on_validation_epoch_end(self):
@@ -162,6 +170,11 @@ def main(cfg: DictConfig) -> None:
     run = cfg.run_name
     ckpt_dir = Path(cfg.checkpoint.dir) / run
     module = DetectModule(cfg, total)
+    resume = resume_path(cfg, ckpt_dir)
+    if not resume and cfg.get("init_from"):            # fine-tune: start from another run's weights (EMA)
+        from .. import checkpoint as ckpt
+        missing, unexpected = module.model.load_state_dict(ckpt.model_state(ckpt.read(cfg.init_from)), strict=False)
+        print(f"[nary.detect] init_from {cfg.init_from}: {len(missing)} missing, {len(unexpected)} unexpected keys")
     callbacks = [
         EMA(cfg.optim.ema_decay),
         HubCheckpoint(hub_repo=cfg.checkpoint.hub_repo, hub_path=f"{run}/last.ckpt", dirpath=str(ckpt_dir),
@@ -177,7 +190,7 @@ def main(cfg: DictConfig) -> None:
         max_steps=total, val_check_interval=min(cfg.eval.every_n_steps, total), check_val_every_n_epoch=None,
         num_sanity_val_steps=1, gradient_clip_val=cfg.optim.grad_clip_norm, callbacks=callbacks,
         logger=CSVLogger(cfg.log_dir, name=run), enable_progress_bar=False, log_every_n_steps=cfg.log_every_n_steps)
-    trainer.fit(module, train_dl, val_dl, ckpt_path=resume_path(cfg, ckpt_dir))
+    trainer.fit(module, train_dl, val_dl, ckpt_path=resume)
 
 if __name__ == "__main__":
     main()

@@ -4,6 +4,8 @@
     python scripts/prepare_detect.py unpack Nary-ocr/nary-pages-train --out /content/data/pages_train
     python scripts/prepare_detect.py check ../khmer-renderer/data/pages/train_v1 data/detect/darayut
     python scripts/prepare_detect.py stats ../khmer-renderer/data/pages/train_v1 data/detect/darayut
+    python scripts/prepare_detect.py khmerst --out /content/data/detect/khmerst          # photos (~15 GB download)
+    python scripts/prepare_detect.py wild_khmer --out /content/data/detect/wild_khmer    # photos (~8 GB download)
 
 Sources (format and box rule in nary.detect.data):
   rendered  khmer-renderer render_pages.py folders (train_v1: 20,000 pages). Used as they are.
@@ -16,9 +18,17 @@ Sources (format and box rule in nary.detect.data):
             Their boxes have about 9% of the box height between ink and box edge above and below;
             rendered pages have about 5%. Each box is moved in by SHRINK of its height on both
             sides so the detector learns one box size.
-Left out for now (see docs/DETECT.md): jonny122 newspaper pages (word boxes on many pages,
-axis-aligned boxes on tilted pages) and KhmerST photos (only some text is labelled, so
-unlabelled text would be taught as background). KHOB is never used here.
+  khmerst   KrorngAI/KhmerST (MIT) photos of the train split only (splits/khmerst_train.txt: the
+            dev photos khmerst_dev and the test photos are never written). Only some text in each
+            photo is boxed, so rows are "partial": the loss only looks near boxed lines
+            (nary.detect.targets). Boxes with text "" or "###" are "ignore". Pictures as stored
+            (KhmerST boxes are drawn on the stored pixels, not the EXIF-rotated photo).
+  wild_khmer vichetkao/wild_khmer (CC BY-NC 4.0, used with the author's written permission) train
+            photos; its test photos are never written. Boxes are axis-aligned bbox_2d on the
+            EXIF-rotated photo; rows are "partial" as for KhmerST.
+            Photos are saved as JPEG with the long side at most --long-side (boxes scaled).
+Left out (see docs/DETECT.md): jonny122 newspaper pages (word boxes on many pages, axis-aligned
+boxes on tilted pages). KHOB is never used here.
 
 unpack  turns a page dataset stored as Parquet shards on the Hub (khmer-renderer make_page_parquet.py:
         one row per page with the image bytes and labels.jsonl's fields) back into a page folder
@@ -143,6 +153,138 @@ def unpack(repo: str, out: Path, revision: str | None = None) -> None:
     print(f"unpacked {pages:,} pages, {lines:,} lines -> {out}")
 
 
+KHMERST = ("KrorngAI/KhmerST", "d0fde0cec36936ef1989379fe625bb8f4d31651e")
+WILD_KHMER = ("vichetkao/wild_khmer", "ebc43cd1c4d56fb2d91432e9e4a5ce8507334020")
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff"))
+
+
+def _quad(points) -> list[list[float]]:
+    """4 points clockwise from top-left (a minimum-area rectangle when there are more)."""
+    pts = np.float32(points).reshape(-1, 2)
+    if len(pts) != 4:
+        pts = cv2.boxPoints(cv2.minAreaRect(pts))
+    c = pts.mean(0)
+    pts = pts[np.argsort(np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0]))]
+    pts = np.roll(pts, -int(np.argmin(pts.sum(1))), axis=0)
+    return [[round(float(x), 1), round(float(y), 1)] for x, y in pts]
+
+
+def _save_photo(im: Image.Image, path: Path, long_side: int) -> float:
+    """JPEG with the long side at most long_side; returns the scale applied to the boxes."""
+    im = im.convert("RGB") if im.mode != "RGB" else im
+    s = min(1.0, long_side / max(im.size))
+    if s < 1.0:
+        im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
+    im.save(path, quality=90)
+    return s
+
+
+def khmerst(out: Path, long_side: int, limit: int | None = None) -> None:
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfApi, hf_hub_download
+    repo, rev = KHMERST
+    want = set((ROOT / "splits" / "khmerst_train.txt").read_text(encoding="utf-8").split())
+    never = set((ROOT / "splits" / "khmerst_val.txt").read_text(encoding="utf-8").split()) | \
+        set((ROOT / "splits" / "khmerst_test.txt").read_text(encoding="utf-8").split())
+    assert not want & never, "khmerst train split overlaps dev/test"
+    files = sorted(f for f in HfApi().list_repo_files(repo, repo_type="dataset", revision=rev)
+                   if f.startswith("data/train-") and f.endswith(".parquet"))
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    counts, base = Counter(), 0
+    tmp = out / "_download"
+    with open(out / "labels.jsonl", "w", encoding="utf-8") as f:
+        for fname in files:
+            local = hf_hub_download(repo, fname, repo_type="dataset", revision=rev, local_dir=tmp)
+            table = pq.read_table(local, columns=["image", "annotations"])
+            for i, row in enumerate(table.to_pylist()):
+                pid = f"{base + i:05d}"
+                if pid not in want:
+                    counts["not train split"] += 1
+                    continue
+                im = Image.open(io.BytesIO(row["image"]["bytes"]))
+                key = f"khmerst-{pid}"
+                sc = _save_photo(im, out / "images" / f"{key}.jpg", long_side)
+                lines = []
+                for poly, text in zip(row["annotations"]["polygons"], row["annotations"]["texts"]):
+                    text = " ".join((text or "").translate(_INVISIBLE).split())
+                    q = (np.float32(_quad(poly)) * sc).round(1).tolist()
+                    lines.append({"polygon": q, "text": text, "ignore": text in ("", "###")})
+                if not any(not x["ignore"] for x in lines):
+                    counts["no transcribed line"] += 1
+                    (out / "images" / f"{key}.jpg").unlink(missing_ok=True)
+                    continue
+                w, h = Image.open(out / "images" / f"{key}.jpg").size
+                f.write(json.dumps({"key": key, "image": f"images/{key}.jpg", "width": w, "height": h,
+                                    "partial": True, "source": "khmerst", "lines": lines}, ensure_ascii=False) + "\n")
+                counts["kept"] += 1
+                counts["lines"] += sum(not x["ignore"] for x in lines)
+                if limit and counts["kept"] >= limit:
+                    break
+            base += table.num_rows
+            del table
+            Path(local).unlink(missing_ok=True)
+            print(f"  khmerst {fname}: {counts['kept']} photos so far", flush=True)
+            if limit and counts["kept"] >= limit:
+                break
+    (out / "summary.json").write_text(json.dumps({"source": KHMERST, "long_side": long_side, "counts": counts}, indent=1))
+    print(dict(counts))
+
+
+def wild_khmer(out: Path, long_side: int, limit: int | None = None) -> None:
+    import pyarrow.parquet as pq
+    from huggingface_hub import hf_hub_download
+    from PIL import ImageOps
+    repo, rev = WILD_KHMER
+    local = hf_hub_download(repo, "data/wild_khmer_train.parquet", repo_type="dataset", revision=rev,
+                            local_dir=out / "_download")
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    counts, n = Counter(), 0
+    pf = pq.ParquetFile(local)
+    with open(out / "labels.jsonl", "w", encoding="utf-8") as f:
+        for g in range(pf.num_row_groups):
+            for row in pf.read_row_group(g, columns=["image", "text"]).to_pylist():
+                pid = f"train-{n:05d}"
+                n += 1
+                raw = Image.open(io.BytesIO(row["image"]["bytes"]))
+                stored = raw.size                               # boxes: 0-1000 of the stored size,
+                photo = ImageOps.exif_transpose(raw)            # placed on the EXIF-rotated photo
+                try:
+                    regions = json.loads(row["text"])["regions"]
+                except (TypeError, ValueError, KeyError):
+                    counts["no regions"] += 1
+                    continue
+                key = f"wild_khmer-{pid}"
+                sc = _save_photo(photo, out / "images" / f"{key}.jpg", long_side)
+                lines = []
+                for r in regions:
+                    top, left, bottom, right = r["bbox_2d"]
+                    x0, y0 = left * stored[0] / 1000 * sc, top * stored[1] / 1000 * sc
+                    x1, y1 = right * stored[0] / 1000 * sc, bottom * stored[1] / 1000 * sc
+                    if x1 - x0 < 2 or y1 - y0 < 2:
+                        continue
+                    text = " ".join((r.get("label") or "").split())
+                    lines.append({"polygon": [[round(x0, 1), round(y0, 1)], [round(x1, 1), round(y0, 1)],
+                                              [round(x1, 1), round(y1, 1)], [round(x0, 1), round(y1, 1)]],
+                                  "text": text, "ignore": text in ("", "###")})
+                if not any(not x["ignore"] for x in lines):
+                    counts["no transcribed line"] += 1
+                    (out / "images" / f"{key}.jpg").unlink(missing_ok=True)
+                    continue
+                w, h = Image.open(out / "images" / f"{key}.jpg").size
+                f.write(json.dumps({"key": key, "image": f"images/{key}.jpg", "width": w, "height": h,
+                                    "partial": True, "source": "wild_khmer", "lines": lines}, ensure_ascii=False) + "\n")
+                counts["kept"] += 1
+                counts["lines"] += len(lines)
+                if limit and counts["kept"] >= limit:
+                    break
+            print(f"  wild_khmer row group {g + 1}/{pf.num_row_groups}: {counts['kept']} photos so far", flush=True)
+            if limit and counts["kept"] >= limit:
+                break
+    Path(local).unlink(missing_ok=True)
+    (out / "summary.json").write_text(json.dumps({"source": WILD_KHMER, "long_side": long_side, "counts": counts}, indent=1))
+    print(dict(counts))
+
+
 def check(folders: list[Path], n: int, seed: int) -> None:
     for folder in folders:
         pages = load_folder(folder)
@@ -189,6 +331,11 @@ def main() -> None:
     u.add_argument("repo")
     u.add_argument("--out", type=Path, required=True)
     u.add_argument("--revision", default=None)
+    for name in ("khmerst", "wild_khmer"):
+        k = sub.add_parser(name, help=f"{name} train photos -> a partial page folder")
+        k.add_argument("--out", type=Path, default=ROOT / "data" / "detect" / name)
+        k.add_argument("--long-side", type=int, default=1600)
+        k.add_argument("--limit", type=int, default=None, help="stop after this many photos (tests)")
     c = sub.add_parser("check", help="draw polygons on sample pages")
     c.add_argument("folders", nargs="+", type=Path)
     c.add_argument("--n", type=int, default=12)
@@ -198,6 +345,10 @@ def main() -> None:
     a = ap.parse_args()
     if a.cmd == "darayut":
         darayut(a.out, a.limit)
+    elif a.cmd == "khmerst":
+        khmerst(a.out, a.long_side, a.limit)
+    elif a.cmd == "wild_khmer":
+        wild_khmer(a.out, a.long_side, a.limit)
     elif a.cmd == "unpack":
         unpack(a.repo, a.out, a.revision)
     elif a.cmd == "check":

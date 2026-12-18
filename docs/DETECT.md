@@ -44,8 +44,39 @@ as in training, so the detector should predict this tight box.
   not each line, and the boxes stay axis-aligned on tilted pages. Usable later only after merging
   words into lines and keeping flat pages.
 - **KhmerST photos** (MIT): only some text in each photo is labelled (one shop sign, not the one
-  next to it, no Latin). Unlabelled text would be taught as background.
+  next to it, no Latin). Unlabelled text would be taught as background. Used since the photo
+  fine-tune below, as a partial source.
 - **KHOB**: test set, never used for training.
+
+## Photo fine-tune (detect_photo, Dec 2026)
+
+The first detector never saw a photo: on khmerst_dev it found 62.6% of the labelled lines and cut
+lines short on signs. `detect_photo` starts from `detect_small/best.ckpt` and trains 16,000 steps
+(lr 5e-4) on rendered pages 40%, Darayut 15%, KhmerST train photos 25% and wild_khmer train
+photos 20% (`notebooks/colab_detect.ipynb`, `STEP = 'photos'`; data from
+`scripts/prepare_detect.py khmerst` / `wild_khmer`, long side at most 1600 px).
+
+Both photo sets box only some of the text, so their rows are `partial`: the loss looks only
+within 0.35 line heights of a boxed line (`nary.detect.targets.NEAR`), and boxes whose text is
+`###` or empty are `ignore`. Validation does not count unmatched boxes on partial photos as false
+positives. KhmerST's dev and test photos and wild_khmer's test photos are never written.
+Judge it on khmerst_dev recall and line CER (and that dev_rendered and newspaper_dev do not get
+worse), with `scripts/predict_pages.py`.
+
+Result (18 Dec 2026, run `detect_photo`, v0.2.2 page code): khmerst_dev recall 63.16% -> 76.61%,
+line CER 7.74% -> 7.94% over more lines, page CER (unordered) 32.65% -> 24.55%; dev_rendered page
+CER 1.47% -> 1.44%; newspaper_dev F1 95.17% -> 96.06% but page CER 6.92% -> 7.14%. Run at 1280 px for photos (line CER
+7.96% -> 7.15%).
+
+**Not shipped.** Locked KHOB Level 2 (800 phone photos, scored once, 1280 px): recall 78.51% vs
+79.05% for detect_small, line CER 4.64% vs 5.67%, page CER unordered 19.62% vs 16.96% (fewer label
+characters inside matched boxes: about 84% vs 88%). It boxes more but longer regions, and on KHOB
+those join or cut differently from the labels. Lessons for the next photo run:
+- one photo dev set (155 KhmerST signs) was not enough; add wild_khmer validation photos (450) as a
+  second photo dev set and require both to improve;
+- vertical text (0 of 6 found on khmerst_dev): add 90-degree rotated crops;
+- self-label unlabelled text in the partial photos, so whole-row boxes are not the only lesson;
+- keep more document weight so boxes stay line-shaped.
 
 ## Known gap
 

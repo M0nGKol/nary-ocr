@@ -1,9 +1,11 @@
 """Detector training pages: every source is a folder with labels.jsonl and its images.
 
 A folder is either a khmer-renderer page folder (render_pages.py output) or one written by
-scripts/prepare_detect.py (Darayut). One row per page:
-    {"key", "image" (relative to the folder), "width", "height", "split"? ,
-     "lines": [{"polygon": [[x, y], ...]}, ...]}
+scripts/prepare_detect.py (Darayut, KhmerST, wild_khmer). One row per page:
+    {"key", "image" (relative to the folder), "width", "height", "split"?, "partial"?,
+     "lines": [{"polygon": [[x, y], ...], "ignore"?}, ...]}
+partial: only some of the page's text is boxed (photos): the loss only looks near boxed lines.
+ignore: a box whose text was not transcribed ("###"): neither text nor background to the loss.
 Extra fields (text, order, role, layout, style) are kept but the detector does not need them.
 
 Box rule (all sources): a line polygon covers the whole line including top vowels and signs and
@@ -38,6 +40,8 @@ class Page:
     height: int
     polygons: list[np.ndarray]
     source: str
+    ignore: list[np.ndarray] = None
+    partial: bool = False
 
 
 def split_of(row: dict) -> str:
@@ -56,7 +60,11 @@ def load_folder(folder: str | Path, split: str | None = None, source: str | None
             r = json.loads(line)
             if split and split_of(r) != split:
                 continue
-            polys = [np.asarray(x["polygon"], np.float32).reshape(-1, 2) for x in r["lines"]]
+            polys, ignore = [], []
+            for x in r["lines"]:
+                p = np.asarray(x["polygon"], np.float32).reshape(-1, 2)
+                if len(p) >= 4:
+                    (ignore if x.get("ignore") else polys).append(p)
             pages.append(Page(f"{source}/{r['key']}", folder / r["image"], int(r["width"]), int(r["height"]),
-                              [p for p in polys if len(p) >= 4], source))
+                              polys, source, ignore, bool(r.get("partial"))))
     return pages

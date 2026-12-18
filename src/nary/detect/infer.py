@@ -54,18 +54,54 @@ def missed_ink(gray: np.ndarray, polys: list[np.ndarray], size: int = 768) -> fl
     return float((ink & (1 - cover)).sum()) / total
 
 
+def _box(q: np.ndarray) -> tuple[float, float, float, float]:
+    (x0, y0), (x1, y1) = q.min(0), q.max(0)
+    return float(x0), float(y0), float(x1), float(y1)
+
+
+def _inside(a: np.ndarray, b: np.ndarray) -> float:
+    """Share of a's bounding box that lies inside b's bounding box."""
+    ax0, ay0, ax1, ay1 = _box(a)
+    bx0, by0, bx1, by1 = _box(b)
+    iw, ih = min(ax1, bx1) - max(ax0, bx0), min(ay1, by1) - max(ay0, by0)
+    return iw * ih / max((ax1 - ax0) * (ay1 - ay0), 1.0) if iw > 0 and ih > 0 else 0.0
+
+
 def _covered(q: np.ndarray, others: list[np.ndarray]) -> bool:
     """True if more than COVER of q's bounding box lies inside one of the others' boxes."""
-    x0, y0 = q.min(0)
-    x1, y1 = q.max(0)
-    area = max((x1 - x0) * (y1 - y0), 1.0)
+    return any(_inside(q, o) > COVER for o in others)
+
+
+def merge_passes(big: list, found: list) -> list:
+    """Boxes of the second (larger) pass plus first-pass boxes it did not find. A first-pass line
+    that the second pass split into pieces (two or more boxes, each mostly inside it, together
+    covering most of it) is kept whole and the pieces are dropped; otherwise a first-pass box
+    inside one second-pass box is dropped, as before."""
+    drop, extra = set(), []
+    polys = [q for q, _ in big]
+    for q, sc in found:
+        pieces = [i for i, o in enumerate(polys) if _inside(o, q) >= 0.7]
+        if len(pieces) >= 2 and _union_cover(q, [polys[i] for i in pieces]) > COVER:
+            drop.update(pieces)
+            extra.append((q, sc))
+        elif not _covered(q, polys):
+            extra.append((q, sc))
+    return [b for i, b in enumerate(big) if i not in drop] + extra
+
+
+def _union_cover(q: np.ndarray, others: list[np.ndarray]) -> float:
+    """Share of q's area inside the others taken together (rasterised small)."""
+    import cv2
+    x0, y0, x1, y1 = _box(q)
+    w, h = max(1.0, x1 - x0), max(1.0, y1 - y0)
+    s = min(1.0, 256 / max(w, h))
+    own = np.zeros((max(1, round(h * s)), max(1, round(w * s))), np.uint8)
+    cv2.fillPoly(own, [np.round((q - [x0, y0]) * s).astype(np.int32)], 1)
+    cover = np.zeros_like(own)
     for o in others:
-        ox0, oy0 = o.min(0)
-        ox1, oy1 = o.max(0)
-        iw, ih = min(x1, ox1) - max(x0, ox0), min(y1, oy1) - max(y0, oy0)
-        if iw > 0 and ih > 0 and iw * ih / area > COVER:
-            return True
-    return False
+        cv2.fillPoly(cover, [np.round((o - [x0, y0]) * s).astype(np.int32)], 1)
+    area = int(own.sum())
+    return int((own & cover).sum()) / area if area else 0.0
 
 
 def load_model(source: str):
@@ -132,8 +168,7 @@ class Detector:
             return found
         self.last_passes = 2
         big = self.detect(gray, min(native, 2 * self.long_side))
-        polys = [q for q, _ in big]
-        return big + [(q, sc) for q, sc in found if not _covered(q, polys)]
+        return merge_passes(big, found)
 
 
 def export(source: str, out: Path) -> Path:

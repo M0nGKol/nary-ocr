@@ -195,3 +195,40 @@ def test_train_smoke(tmp_path):
     path = export(str(tmp_path / "ck" / "detect_small" / "last.ckpt"), tmp_path / "onnx")
     det = Detector(str(path), long_side=256)
     assert isinstance(det(np.full((320, 240), 235, np.uint8)), list)
+
+
+def test_line_split_by_the_second_pass_is_kept_whole():
+    from nary.detect.infer import merge_passes
+    whole = np.float32([[100, 100], [900, 100], [900, 140], [100, 140]])
+    left = np.float32([[105, 101], [450, 101], [450, 139], [105, 139]])
+    right = np.float32([[430, 101], [895, 101], [895, 139], [430, 139]])
+    small = np.float32([[300, 300], [500, 300], [500, 320], [300, 320]])
+    out = merge_passes([(left, .9), (right, .9), (small, .9)], [(whole, .8)])
+    assert len(out) == 2 and any(np.array_equal(q, whole) for q, _ in out)      # whole kept, halves gone
+    inner = np.float32([[110, 102], [880, 102], [880, 138], [110, 138]])          # one bigger second-pass box
+    out = merge_passes([(inner, .9)], [(whole, .8)])
+    assert len(out) == 1 and np.array_equal(out[0][0], inner)                   # old rule: first-pass box dropped
+
+
+def test_targets_partial_page_and_ignore_boxes():
+    from nary.detect.targets import make_targets
+    line = np.float32([[100, 100], [400, 100], [400, 140], [100, 140]])
+    far = np.float32([[100, 400], [400, 400], [400, 440], [100, 440]])      # unboxed text elsewhere
+    t = make_targets(600, 600, [line])
+    assert t["prob_mask"][420, 250] == 1                                    # full page: taught as background
+    t = make_targets(600, 600, [line], partial=True)
+    assert t["prob_mask"][420, 250] == 0 and t["prob"][120, 250] == 1     # partial: not looked at
+    assert t["prob_mask"][120, 250] == 1 and t["prob_mask"][145, 250] == 1  # near the line: still learned
+    t = make_targets(600, 600, [line], ignore=[far])
+    assert t["prob_mask"][420, 250] == 0 and t["thresh_mask"][420, 250] == 0
+
+
+def test_partial_rows_load_with_ignore(tmp_path):
+    import json
+    from nary.detect.data import load_folder
+    row = {"key": "p1", "image": "images/p1.jpg", "width": 100, "height": 100, "partial": True, "split": "train",
+           "lines": [{"polygon": [[1, 1], [50, 1], [50, 10], [1, 10]], "text": "ក"},
+                     {"polygon": [[1, 20], [50, 20], [50, 30], [1, 30]], "text": "###", "ignore": True}]}
+    (tmp_path / "labels.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    (page,) = load_folder(tmp_path)
+    assert page.partial and len(page.polygons) == 1 and len(page.ignore) == 1

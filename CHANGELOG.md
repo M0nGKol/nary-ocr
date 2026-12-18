@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.2.2 (December 2026): photos and vertical text
+
+No new model files; the same reader and detector as v0.2.0.
+
+- New text type `auto` (`--modality auto`, `modality="auto"`): every line is read as print and as
+  scene and the more confident read is kept. Sign photos (khmerst_dev): line CER 7.74% -> 7.15%;
+  newspapers unchanged; about 2x slower, so `print` stays the default.
+- Vertical text: a line much taller than wide (2.5x on pages, 1.2x for `--lines`) is also read
+  turned 90 degrees each way, and the turned read is kept when it is clearly more confident.
+- A box that runs off the image and reads as dots or dashes only ("…") is dropped.
+- Detector: a line that the second, larger pass splits into pieces is kept whole (fewer cut and
+  doubled boxes on signs). khmerst_dev recall 62.57% -> 63.16%, line CER 8.37% -> 7.74%.
+- Space: "auto" text type, real error messages instead of "Error", RGBA and odd images in the
+  Single line tab, a tip to use scene or auto for photos.
+- Optional second detector for photos: `PageReader(photo_detector=...)` / `nary --photo-detector
+  PATH` use it for `scene` and `auto` pages (at 1280 px). None is shipped yet: the fine-tuned
+  `detect_photo` was much better on dev sign photos (lines found 63.2% -> 76.9%), but on the locked
+  KHOB Level 2 photos it found 78.51% of lines (v0.2.0: 79.05%) and fewer label characters, while
+  reading the lines it found better (line CER 5.67% -> 4.64%). See docs/DETECT.md.
+- Training (no released model yet): partly labelled photo pages for the detector (KhmerST,
+  wild_khmer), `init_from` fine-tuning, DocLayNet layout conversion for v0.3.
+
 ## v0.2.1 (December 2026): page fixes, lighter install
 
 No new model files; the same reader and detector as v0.2.0.

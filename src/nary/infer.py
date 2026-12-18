@@ -58,6 +58,8 @@ def prepare(img: np.ndarray, stretch: float = 1.0) -> tuple[np.ndarray, int, int
 # handwriting gain much more from the re-read: 0.6 (wild_khmer dev lines: 17.56% at 0.6 vs
 # 17.99% at 0.75, docs/PAGES.md). A float in Reader(dense=...) sets every modality.
 DENSE = {"print": 0.75, "generic": 0.75, "scene": 0.6, "handwriting": 0.6, "whiteboard": 0.6}
+AUTO_MODALITIES = ("print", "scene")   # modality="auto" reads every line both ways
+ROTATE_GAIN = 0.1                      # a turned read must be this much more confident to win
 
 
 class Reader:
@@ -114,14 +116,37 @@ class Reader:
     def read(self, images, modality: str = "print", batch: int = 32) -> list[str]:
         return [r["text"] for r in self.read_scored(images, modality, batch)]
 
-    def read_scored(self, images, modality: str = "print", batch: int = 32) -> list[dict]:
-        """Per line {"text", "confidence", "scores", "reread"} (reread: the 2x-wide read was kept)."""
+    def read_scored(self, images, modality: str = "print", batch: int = 32, rotate: float | None = None) -> list[dict]:
+        """Per line {"text", "confidence", "scores", "reread", "modality", "rotation"}.
+        reread: the 2x-wide read was kept. modality="auto": every line is read as print and as scene,
+        and the more confident read is kept (twice the reading time). rotate=R: a crop more than R
+        times as tall as it is wide is also read turned 90 degrees both ways (vertical text, a photo
+        held sideways); a turned read is kept when it is at least ROTATE_GAIN more confident."""
         gray = []
         for im in images:
             img = cv2.imread(str(im), cv2.IMREAD_GRAYSCALE) if isinstance(im, (str, Path)) else im
             if img is None:
                 raise ValueError(f"cannot read {im}")
-            gray.append(to_height(img))
+            gray.append(img)
+        variants = [(i, 0, g) for i, g in enumerate(gray)]
+        if rotate:
+            for i, g in enumerate(gray):
+                if g.shape[0] > rotate * g.shape[1]:
+                    variants += [(i, 90, cv2.rotate(g, cv2.ROTATE_90_CLOCKWISE)),
+                                 (i, 270, cv2.rotate(g, cv2.ROTATE_90_COUNTERCLOCKWISE))]
+        mods = AUTO_MODALITIES if modality == "auto" else (modality,)
+        best: list = [None] * len(gray)
+        for m in mods:
+            res = self._read([to_height(v) for _, _, v in variants], m, batch)
+            for (i, angle, _), r in zip(variants, res):
+                r["modality"], r["rotation"] = m, angle
+                cur = best[i]
+                gain = ROTATE_GAIN if angle and (cur is None or not cur["rotation"]) else 0.0
+                if cur is None or r["confidence"] > cur["confidence"] + gain:
+                    best[i] = r
+        return best
+
+    def _read(self, gray: list, modality: str, batch: int) -> list[dict]:
         first = self._batched([prepare(g) for g in gray], modality, batch)
         best, reread = list(first), [False] * len(first)
         if self.stretch and self.stretch != 1.0:

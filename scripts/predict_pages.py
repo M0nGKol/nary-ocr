@@ -77,16 +77,17 @@ def oracle(reader, page: dict, seed: int | None) -> dict:
 LOCKED = ("khob", "khmeredudoc_test")
 
 
-def detected(detector, reader, page: dict, markers: bool = True, junk: bool = True, red: str | None = None) -> dict:
+def detected(detector, reader, page: dict, markers: bool = True, junk: bool = True, red: str | None = None,
+             modality: str | None = None) -> dict:
     from nary.page import read_lines, red_for, to_gray
     t0 = time.perf_counter()
-    red = red_for(page.get("modality", "print"), red)
+    red = red_for(modality or page.get("modality", "print"), red)
     if red != "keep":
         path = Path(page["image"]) if Path(page["image"]).is_absolute() else ROOT / page["image"]
         gray = to_gray(path, red=red)
     else:
         gray = load_gray(page["image"])
-    found = read_lines(detector, reader, gray, page.get("modality", "print"), markers=markers, junk=junk)
+    found = read_lines(detector, reader, gray, modality or page.get("modality", "print"), markers=markers, junk=junk)
     lines = [{"polygon": np.round(ln["polygon"], 1).tolist(), "text": ln["text"], "order": rank,
               "confidence": ln["confidence"], "box_score": ln["box_score"]} for rank, ln in enumerate(found)]
     return {"key": page["key"], "lines": lines, "seconds": round(time.perf_counter() - t0, 4)}
@@ -112,6 +113,7 @@ def main() -> None:
                     help="drop: remove all red ink first; auto: only red stamp-like shapes "
                          "(default: per modality, nary.page.RED_DEFAULT)")
     ap.add_argument("--tag", default="", help="suffix for the run folder, e.g. nomarkers")
+    ap.add_argument("--modality", default=None, help="read every page with this modality (e.g. auto) instead of its own")
     ap.add_argument("--dense", type=float, default=None,
                     help="one re-read threshold for every modality (default: nary.infer.DENSE per modality)")
     a = ap.parse_args()
@@ -150,7 +152,7 @@ def main() -> None:
         t0 = time.time()
         with open(pred_path, "w", encoding="utf-8") as f:
             for n, page in enumerate(pages.values(), 1):
-                pred = (detected(detector, reader, page, not a.no_markers, not a.keep_junk, a.red) if detector
+                pred = (detected(detector, reader, page, not a.no_markers, not a.keep_junk, a.red, a.modality) if detector
                         else oracle(reader, page, a.jitter))
                 f.write(json.dumps(pred, ensure_ascii=False) + "\n")
                 if n % 25 == 0:

@@ -23,16 +23,16 @@ from .image import resize_pad  # noqa: F401  (re-exported for older imports)
 from .targets import make_targets
 
 
-def read_gray(page: Page) -> tuple[np.ndarray, list[np.ndarray]]:
+def read_gray(page: Page, with_ignore: bool = False):
     img = cv2.imread(str(page.image), cv2.IMREAD_GRAYSCALE)
     if img is None:
         raise FileNotFoundError(page.image)
-    polys = page.polygons
+    polys, ignore = page.polygons, page.ignore or []
     h, w = img.shape
     if (w, h) != (page.width, page.height):  # labels in record size, picture stored at another size
         s = np.float32([w / page.width, h / page.height])
-        polys = [p * s for p in polys]
-    return img, polys
+        polys, ignore = [p * s for p in polys], [p * s for p in ignore]
+    return (img, polys, ignore) if with_ignore else (img, polys)
 
 
 def photometric(img: np.ndarray, rng: random.Random) -> np.ndarray:
@@ -103,23 +103,23 @@ class DetectDataset(Dataset):
 
     def _train_item(self, i: int, rng: random.Random) -> dict:
         page = self.pages[i]
-        img, polys = read_gray(page)
+        img, polys, ignore = read_gray(page, with_ignore=True)
         h, w = img.shape
         M = train_matrix(w, h, polys, self.crop, self.long_side, rng)
         fill = int(np.median(img[:: max(1, h // 64), :: max(1, w // 64)]))
         out = cv2.warpPerspective(img, M, (self.crop, self.crop), flags=cv2.INTER_LINEAR,
                                   borderMode=cv2.BORDER_CONSTANT, borderValue=fill)
         out = photometric(out, rng)
-        t = make_targets(self.crop, self.crop, warp_polys(polys, M))
+        t = make_targets(self.crop, self.crop, warp_polys(polys, M), warp_polys(ignore, M), page.partial)
         return {"image": torch.from_numpy(out)[None], "key": page.key,
                 **{k: torch.from_numpy(v)[None] for k, v in t.items()}}
 
     def _val_item(self, i: int) -> dict:
         page = self.pages[i]
-        img, polys = read_gray(page)
+        img, polys, ignore = read_gray(page, with_ignore=True)
         image, scale = resize_pad(img, self.val_long_side)
         return {"image": torch.from_numpy(image)[None], "key": page.key, "scale": scale,
-                "polygons": [p * scale for p in polys]}
+                "polygons": [p * scale for p in polys], "ignore": [p * scale for p in ignore], "partial": page.partial}
 
     def __getitem__(self, i: int) -> dict:
         if not self.train:
@@ -137,7 +137,8 @@ def collate_train(items: list[dict]) -> dict:
 
 def collate_val(items: list[dict]) -> dict:
     return {"image": torch.stack([it["image"] for it in items]), "keys": [it["key"] for it in items],
-            "scales": [it["scale"] for it in items], "polygons": [it["polygons"] for it in items]}
+            "scales": [it["scale"] for it in items], "polygons": [it["polygons"] for it in items],
+            "ignore": [it.get("ignore", []) for it in items], "partial": [it.get("partial", False) for it in items]}
 
 
 def weighted_sampler(pages: list[Page], weights: dict[str, float], num_samples: int, seed: int = 0):

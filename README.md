@@ -36,7 +36,7 @@ pages = nary.read_pdf("report.pdf", pages="1-3")   # needs the pdf extra (pypdfi
 ```bash
 nary letter.jpg --format md
 nary report.pdf --pages 1-3 --format json --out results/
-nary sign.jpg --modality scene
+nary sign.jpg --modality scene         # or --modality auto: tries print and scene per line
 nary letter.jpg --region 0,0,1200,400    # only part of the page
 nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
 ```

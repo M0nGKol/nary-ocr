@@ -18,6 +18,8 @@ import json
 import sys
 from pathlib import Path
 
+LINE_ROTATE = 1.2      # --lines: a crop this much taller than wide is also read turned 90 degrees
+
 EXT = {"text": "txt", "md": "md", "json": "json"}
 
 
@@ -34,10 +36,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--dpi", type=int, default=200, help="PDF render resolution for pages read from the image")
     ap.add_argument("--text-layer", choices=["auto", "never", "always"], default="auto",
                     help="PDF text layer: use it when it holds Khmer (auto), never, or always")
-    ap.add_argument("--modality", default="print", choices=["print", "scene", "handwriting", "whiteboard", "generic"])
+    ap.add_argument("--modality", default="print", choices=["print", "scene", "auto", "handwriting", "whiteboard", "generic"],
+                    help="auto: read every line as print and as scene and keep the more confident read (slower)")
     ap.add_argument("--region", help="x0,y0,x1,y1: read only this part of each image")
     ap.add_argument("--model", help="reader folder (default: from the Hub)")
     ap.add_argument("--detector", help="detector .onnx (default: from the Hub)")
+    ap.add_argument("--photo-detector", help="detector .onnx for --modality scene/auto (default: from the Hub; "
+                    "with --detector alone, --detector is used for every modality)")
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--fp32", action="store_true", help="the float reader instead of int8")
     ap.add_argument("--lines", action="store_true", help="inputs are single line images: print one text per line")
@@ -51,12 +56,13 @@ def main(argv: list[str] | None = None) -> None:
         from .page import reader_dir
         model = a.model or reader_dir(int8=not a.fp32)
         reader = Reader(model, int8=not a.fp32, threads=a.threads)
-        for path, r in zip(a.inputs, reader.read_scored(a.inputs, a.modality)):
+        for path, r in zip(a.inputs, reader.read_scored(a.inputs, a.modality, rotate=LINE_ROTATE)):
             print(f"{path}\t{r['text']}\t{r['confidence']}")
         return
 
     from .page import PageReader
-    pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32, red=a.red)
+    pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32, red=a.red,
+                    photo_detector=a.photo_detector)
     region = tuple(float(v) for v in a.region.split(",")) if a.region else None
     if region is not None and len(region) != 4:
         ap.error("--region needs four numbers: x0,y0,x1,y1")

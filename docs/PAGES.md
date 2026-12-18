@@ -222,3 +222,54 @@ reader read as nothing); no line text changed on any dev_rendered page.
 
 On a real stamped Ministry of Interior letter, auto brought back most of the printed line under
 the stamp ("...នីភ្នំពេញ, ថ្ងៃទី ១១"; keep read only "ថ្ងៃទី ១១").
+
+
+## v0.2.2 page fixes (17-18 Dec 2026)
+
+Same reader; dev sets only (dots collapsed, int8 reader, 2 threads in the cloud workspace,
+so seconds are slower than on the Mac).
+
+- **Detector pass merge** (`nary.detect.infer.merge_passes`): when the 2048 px second pass splits a
+  first-pass line into pieces, the whole first-pass line is kept. A first try (drop second-pass boxes
+  covered by the union of first-pass boxes) cost photos 3 points of recall and was replaced.
+- **Vertical text:** `Reader.read_scored(..., rotate=R)` also reads a crop more than R times as tall
+  as wide turned 90 degrees both ways; a turned read must beat the upright one by 0.1 confidence
+  (`ROTATE_GAIN`). Pages use R = 2.5 (`PAGE_ROTATE`), `--lines` and the Space 1.2. No dev-set
+  change and no measurable time cost (no dev line is that tall).
+- **Edge specks:** a box that runs more than 0.2 line heights off the image and reads as dots or
+  dashes only is dropped (`is_junk(at_edge=True)`); newspaper precision 94.15% -> 94.31%.
+- **Photo detector** (`detect_photo`, docs/DETECT.md): used for scene and auto pages only. Scored on
+  the Mac with the v0.2.2 code (dots collapsed):
+
+  | Dev set | detect_small | detect_photo |
+  |---|---|---|
+  | khmerst_dev: recall / line CER / page CER unordered | 63.16% / 7.74% / 32.65% | **76.61%** / 7.94% / **24.55%** |
+  | dev_rendered: F1 / page CER in order | 99.84% / 1.47% | 99.85% / 1.44% |
+  | newspaper_dev: F1 / line CER / page CER in order | 95.17% / 5.35% / 6.92% | 96.06% / 5.74% / 7.14% |
+
+  With `--modality auto` as well, khmerst_dev: recall 76.61%, line CER 7.62%, page CER unordered
+  24.29% (cloud workspace run).
+
+  Detector input size for photos (khmerst_dev, scene): 1024 px recall 76.61% / line CER 7.96%;
+  **1280 px 76.90% / 7.15%** (1.6x the detector time); 1600 px 75.15% / 9.02%. Photos use 1280
+  (`nary.page.PHOTO_LONG_SIDE`); documents stay at 1024.
+
+  The khmerst line CER is over more lines (the newly found ones are harder). On newspapers, lines
+  found by both detectors read 5.35% vs 5.47%: the photo boxes are about 2% taller and sit a little
+  higher, and more lines are found; the ordered page CER is 0.22 points worse. Rule: no dev source
+  may get worse, so `print` pages keep detect_small and only `scene`/`auto` use detect_photo
+  (`nary.page.PHOTO_MODALITIES`).
+  **Locked test (KHOB Level 2, scored once with --release, 18 Dec 2026, 1280 px):** recall 78.51%
+  (v0.2.0 document detector 79.05%), line CER 4.64% (5.67%), page CER unordered 19.62% (16.96%),
+  i.e. about 84% of label characters in matched lines vs 88%. It missed the release bar (recall
+  >= 79.05%), so v0.2.2 ships without it (`PHOTO_FROM_HUB = False`). khmerst_dev did not predict
+  KHOB L2: the next photo detector is also judged on wild_khmer validation photos.
+- **auto text type:** read as print and as scene, keep the more confident line. Red ink is kept in
+  auto (stamp removal cost photo recall: 63.16% -> 62.28% with it on).
+
+| Dev set | v0.2.1 | v0.2.2 | v0.2.2, `--modality auto` |
+|---|---|---|---|
+| dev_rendered: detection F1 / page CER in order | 99.84% / 1.46% | 99.84% / 1.47% | - |
+| newspaper_dev: detection F1 / page CER in order | 95.09% / 6.91% | 95.17% / 6.92% | 95.13% / 6.91% (2.4x slower) |
+| khmerst_dev: recall / line CER | 62.57% / 8.37% | 63.16% / 7.74% | 63.16% / **7.15%** |
+

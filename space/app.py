@@ -23,7 +23,7 @@ try:  # ZeroGPU hardware refuses to start without one @spaces.GPU function; this
 except ImportError:  # CPU Basic hardware or a local run
     pass
 
-from nary.infer import to_height
+LINE_ROTATE = 1.2   # a crop this much taller than wide is also read turned 90 degrees
 from nary.page import PDF_DPI, PageReader
 
 MAX_PAGES = 5            # PDF pages read per request, to keep the free CPU responsive
@@ -54,7 +54,9 @@ def usable_cpus() -> int:
 THREADS = int(os.environ.get("NARY_THREADS", 0)) or usable_cpus()
 print(f"[nary] cpu_count={os.cpu_count()} usable={usable_cpus()} threads={THREADS}", flush=True)
 reader = PageReader(threads=THREADS)   # downloads the reader and the detector from Nary-ocr/nary-ocr-small once
-MODALITIES = ["print", "scene", "handwriting"]
+MODALITIES = ["print", "scene", "auto", "handwriting"]
+MOD_INFO = ("print: documents; scene: signs, shop fronts and other photos; "
+            "auto: tries print and scene on every line (slower); handwriting")
 RED_CHOICES = {"Default: remove red stamps on documents": None, "Remove all red ink": "drop", "Keep red ink": "keep"}
 
 
@@ -113,6 +115,24 @@ def summary(pages, note: str = "") -> str:
     return "\n".join(rows) + (f"\n\n{note}" if note else "")
 
 
+def shown_errors(fn):
+    """Show the real reason in the app instead of a bare "Error"."""
+    import functools
+    import traceback
+
+    @functools.wraps(fn)
+    def wrapped(*args):
+        try:
+            return fn(*args)
+        except gr.Error:
+            raise
+        except Exception as e:
+            traceback.print_exc()
+            raise gr.Error(f"Nary could not read this file: {type(e).__name__}: {e}") from e
+    return wrapped
+
+
+@shown_errors
 def read_document(file, modality: str, red_choice: str | None = None):
     red = RED_CHOICES.get(red_choice)
     if file is None:
@@ -143,19 +163,28 @@ def read_document(file, modality: str, red_choice: str | None = None):
     return gallery, text, md, js, summary(pages, note)
 
 
+@shown_errors
 def read_line(image, modality: str):
     if image is None:
         raise gr.Error("Upload a cropped line first.")
-    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
-    r = reader.reader.read_scored([to_height(gray)], modality)[0]
-    return r["text"], f"{r['confidence']:.2f}"
+    if image.ndim == 3:
+        image = image[..., :3]
+    gray = cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
+    if gray.dtype != np.uint8:
+        gray = cv2.normalize(gray, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    if min(gray.shape[:2]) < 4:
+        raise gr.Error("This image is too small to hold a line of text.")
+    r = reader.reader.read_scored([gray], modality, rotate=LINE_ROTATE)[0]
+    how = f"{r['confidence']:.2f} (read as {r.get('modality', modality)}"
+    how += f", turned {r['rotation']}°)" if r.get("rotation") else ")"
+    return r["text"], how
 
 
 examples = sorted(str(p) for p in (HERE / "examples").glob("*.png"))
 
 with gr.Blocks(title="Nary OCR: Khmer page reader") as demo:
     gr.Markdown(
-        "# Nary OCR v0.2: Khmer page reader\n"
+        "# Nary OCR v0.2.2: Khmer page reader\n"
         "Upload a photo, scan or PDF of a Khmer document. Nary finds every text line, puts the lines in "
         "reading order and reads them, on a CPU. Boxes show each line's confidence: "
         "**green** very likely right (≥ 0.9), **amber** check it (0.5-0.9), **red** probably wrong; "
@@ -167,8 +196,7 @@ with gr.Blocks(title="Nary OCR: Khmer page reader") as demo:
         with gr.Row():
             with gr.Column(scale=1):
                 file = gr.File(label="Image or PDF", file_types=["image", ".pdf"], type="filepath")
-                mod = gr.Radio(MODALITIES, value="print", label="Kind of text",
-                               info="print: documents; scene: signs and shop fronts; handwriting")
+                mod = gr.Radio(MODALITIES, value="print", label="Kind of text", info=MOD_INFO)
                 red = gr.Radio(list(RED_CHOICES), value=next(iter(RED_CHOICES)), label="Red ink",
                                info="Stamps over text are removed on documents by default; photos keep red text")
                 go = gr.Button("Read", variant="primary")
@@ -185,16 +213,18 @@ with gr.Blocks(title="Nary OCR: Khmer page reader") as demo:
             js = gr.Code(label="Lines with boxes, order and confidence", language="json")
         go.click(read_document, [file, mod, red], [gallery, text, md, js, stats])
     with gr.Tab("Single line"):
-        gr.Markdown("One cropped line of text, as in v0.1 (`nary --lines`).")
+        gr.Markdown("One cropped line of text, as in v0.1 (`nary --lines`). "
+                    "A tall crop (vertical sign text) is also tried turned 90° each way.")
         with gr.Row():
             line_img = gr.Image(type="numpy", label="One cropped line")
             with gr.Column():
-                line_mod = gr.Radio(MODALITIES, value="print", label="Kind of text")
+                line_mod = gr.Radio(MODALITIES, value="auto", label="Kind of text", info=MOD_INFO)
                 line_go = gr.Button("Read", variant="primary")
                 line_text = gr.Textbox(label="Text", buttons=["copy"])
                 line_conf = gr.Textbox(label="Confidence")
         line_go.click(read_line, [line_img, line_mod], [line_text, line_conf])
     gr.Markdown(
+        "Tip: for photos of signs and streets choose **scene** (or **auto**). "
         "Limits: sign and street photos are hard for the detector (it finds about 63-79% of their lines); "
         "tables come out row by row without table structure; maths is not supported. "
         "Files are processed on this Space's server and are not stored by the app.")

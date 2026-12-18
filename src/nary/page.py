@@ -39,6 +39,13 @@ import numpy as np
 REPO = "Nary-ocr/nary-ocr-small"
 READER_REQUIRED = ("nary.json", "vocab.json")   # plus model.int8.onnx, or model.onnx (fp32 / fallback)
 DETECTOR_REQUIRED, DETECTOR_OPTIONAL = ("detector/detect.onnx",), ("detector/detect.json",)
+# Photos of signs and streets use a detector fine-tuned on photos (v0.2.2); documents keep `detector/`.
+PHOTO_DETECTOR_REQUIRED, PHOTO_DETECTOR_OPTIONAL = ("detector_photo/detect.onnx",), ("detector_photo/detect.json",)
+PHOTO_MODALITIES = ("scene", "auto")
+# v0.2.2: no photo detector on the Hub yet (detect_photo missed the KHOB Level 2 release bar), so a
+# photo detector is used only when given (`photo_detector=` / `--photo-detector`).
+PHOTO_FROM_HUB = False
+PHOTO_LONG_SIDE = 1280   # photo detector input (khmerst_dev line CER 7.96% at 1024, 7.15% at 1280, 9.02% at 1600)
 PAD = 0.1                     # margin around a line, in line heights (as the training crops)
 PDF_DPI = 200
 KHMER = re.compile(r"[\u1780-\u17ff\u19e0-\u19ff]")
@@ -54,7 +61,8 @@ RED_MIN, RED_GAP = 110, 50
 # Default per modality: documents remove red stamp-like shapes (stamped dev pages: page CER 3.86% ->
 # 1.48%, clean pages unchanged); photos keep red ink (red signs are text: khmerst_dev recall
 # 62.6% with keep, 61.7% auto, 59.7% drop). docs/PAGES.md, 17 Dec 2026.
-RED_DEFAULT = {"print": "auto", "generic": "auto", "scene": "keep", "handwriting": "keep", "whiteboard": "keep"}
+RED_DEFAULT = {"print": "auto", "generic": "auto", "auto": "keep", "scene": "keep", "handwriting": "keep",
+               "whiteboard": "keep"}
 
 
 def red_for(modality: str, red: str | None = None) -> str:
@@ -155,12 +163,20 @@ def straighten(gray: np.ndarray, poly, pad: float = PAD) -> np.ndarray | None:
 JUNK_CONFIDENCE, JUNK_CHARS = 0.05, 3
 
 
-def is_junk(text: str, confidence: float) -> bool:
+def is_junk(text: str, confidence: float, at_edge: bool = False) -> bool:
+    """at_edge: the box runs off the image. Such a box read as dots or dashes only is a speck on
+    the border (a blank strip reads as "…", a side effect of training on fill-in lines)."""
     t = text.strip().replace(" ", "")
     if not t:
         return True
     real = any("\u1780" <= c <= "\u17ff" or "\u19e0" <= c <= "\u19ff" or c.isdigit() for c in t)
+    if at_edge and not any(c.isalnum() or "\u1780" <= c <= "\u17ff" for c in t):
+        return True
     return confidence < JUNK_CONFIDENCE and len(t) <= JUNK_CHARS and not real
+
+
+# A detected line this much taller than wide is also read turned 90 degrees (vertical text).
+PAGE_ROTATE = 2.5
 
 
 def _rect(q) -> tuple[float, float, float, float]:
@@ -224,10 +240,15 @@ def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", mark
         if c is not None:
             crops.append(to_height(c))
             keep.append(i)
-    res = reader.read_scored(crops, modality) if crops else []
+    res = reader.read_scored(crops, modality, rotate=PAGE_ROTATE) if crops else []
+    H, W = gray.shape[:2]
     out = []
     for i, r in zip(keep, res):
-        if junk and is_junk(r["text"], r["confidence"]):
+        q = np.asarray(found[i][0], np.float32)
+        h = max(1.0, float(q[:, 1].max() - q[:, 1].min()))
+        edge = (q[:, 0].min() < -0.2 * h or q[:, 1].min() < -0.2 * h or q[:, 0].max() > W + 0.2 * h
+                or q[:, 1].max() > H + 0.2 * h)
+        if junk and is_junk(r["text"], r["confidence"], edge):
             continue
         out.append({"polygon": np.asarray(found[i][0], np.float32), "text": r["text"],
                     "confidence": r["confidence"], "box_score": round(float(found[i][1]), 4)})
@@ -330,17 +351,47 @@ def model_paths(model: str | Path | None, detector: str | Path | None, repo: str
     return reader_dir_, det
 
 
+def photo_detector_path(repo: str = REPO) -> Path | None:
+    """The photo detector from the Hub, or None when the repo has none (models before v0.2.2)."""
+    try:
+        return _fetch(repo, PHOTO_DETECTOR_REQUIRED, PHOTO_DETECTOR_OPTIONAL)[0]
+    except Exception as e:                      # missing file (older repo) or no network
+        if {c.__name__ for c in type(e).__mro__} & {"EntryNotFoundError", "LocalEntryNotFoundError"}:
+            return None
+        raise
+
+
 class PageReader:
-    """Detector + reading order + line reader, loaded once."""
+    """Detector + reading order + line reader, loaded once.
+
+    Optional second detector: `photo_detector` is used for modalities in PHOTO_MODALITIES (scene,
+    auto). Without it (and with PHOTO_FROM_HUB off) `detector` is used for every modality."""
 
     def __init__(self, model: str | Path | None = None, detector: str | Path | None = None, threads: int = 0,
-                 int8: bool = True, long_side: int = 1024, repo: str = REPO, red: str | None = None):
+                 int8: bool = True, long_side: int = 1024, repo: str = REPO, red: str | None = None,
+                 photo_detector: str | Path | None = None, photo_long_side: int = PHOTO_LONG_SIDE):
         from .detect.infer import Detector
         from .infer import Reader
         rdir, det = model_paths(model, detector, repo, int8)
         self.red = red                     # None: red_for(modality)
         self.reader = Reader(rdir, int8=int8, threads=threads)
         self.detector = Detector(str(det), long_side, threads=threads or None)
+        self._photo = photo_detector if photo_detector else ("hub" if PHOTO_FROM_HUB and not detector else None)
+        self._photo_detector = None
+        self._make = lambda path: Detector(str(path), photo_long_side, threads=threads or None)
+        self._repo = repo
+
+    def detector_for(self, modality: str):
+        """The detector used for this modality (loads the photo detector on first use)."""
+        photo = getattr(self, "_photo", None)
+        if modality not in PHOTO_MODALITIES or photo is None:
+            return self.detector
+        if self._photo_detector is None:
+            path = photo_detector_path(self._repo) if photo == "hub" else Path(photo)
+            if path is not None and path.is_dir():
+                path = path / "detect.onnx"
+            self._photo_detector = self._make(path) if path is not None else self.detector
+        return self._photo_detector
 
     def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None,
              red: str | None = None) -> Page:
@@ -356,7 +407,7 @@ class PageReader:
             if x1 - x0 < 8 or y1 - y0 < 8:
                 raise ValueError(f"region {region} is empty or outside the {W}x{H} image")
             gray, ox, oy = gray[y0:y1, x0:x1], x0, y0
-        found = read_lines(self.detector, self.reader, gray, modality)
+        found = read_lines(self.detector_for(modality), self.reader, gray, modality)
         lines = [{"id": k, "polygon": np.round(ln["polygon"] + [ox, oy], 1).tolist(), "text": ln["text"],
                   "confidence": ln["confidence"], "order": k} for k, ln in enumerate(found)]
         return Page(width=W, height=H, lines=lines, seconds=round(time.perf_counter() - t0, 3))

@@ -87,19 +87,22 @@ conventions, so it overstates reading errors; tables are its weakest part.
 
 Line reader on cropped lines (same crops as v0.1; KHOB CER):
 
-| Test set | Kind | Lines | v0.1 | v0.2 |
-| --- | --- | --- | --- | --- |
-| KHOB (all) | print | 4,018 | 5.86% | **5.71%** |
-| KHOB L1 PDF / Messenger / scanner / scanner app | print | 1,803 | 2.97 / 3.13 / 3.43 / 5.04% | 2.78 / 2.82 / 3.30 / 4.48% |
-| KHOB L2 day / night photos | print | 2,215 | 4.05 / 13.05% | 4.03 / 13.01% |
-| KHOB, text not seen in training | print | 2,325 | 8.06% | 7.89% |
-| KhmerST (last 10% of photos) | scene | 357 | 5.47% | 5.80% |
-| wild_khmer test | scene | 2,802 | 14.62% | 15.57% |
-| Thareah test | handwriting | 289 | 23.37% | 22.94% |
-| SoyVitou handwriting (10%) | handwriting | 420 | 5.45% | 5.86% |
+| Test set | Kind | Lines | v0.1 | v0.2.0 | v0.2.1 |
+| --- | --- | --- | --- | --- | --- |
+| KHOB (all) | print | 4,018 | 5.86% | **5.71%** | **5.71%** |
+| KHOB L1 PDF / Messenger / scanner / scanner app | print | 1,803 | 2.97 / 3.13 / 3.43 / 5.04% | 2.78 / 2.82 / 3.30 / 4.48% | 2.78 / 2.82 / 3.30 / 4.48% |
+| KHOB L2 day / night photos | print | 2,215 | 4.05 / 13.05% | 4.03 / 13.01% | 4.03 / 13.01% |
+| KHOB, text not seen in training | print | 2,325 | 8.06% | 7.89% | 7.89% |
+| KhmerST (last 10% of photos) | scene | 357 | 5.47% | 5.80% | 5.76% |
+| wild_khmer test | scene | 2,802 | 14.62% | 15.57% | 14.99% |
+| Thareah test | handwriting | 289 | 23.37% | 22.94% | 22.94% |
+| SoyVitou handwriting (10%) | handwriting | 420 | 5.45% | 5.86% | 5.86% |
 
-v0.2 is better on printed documents and slightly worse on scene text (wild_khmer +0.95 points)
-and on SoyVitou handwriting; the retrain added printed lines only.
+v0.2 is better on printed documents. On scene text v0.2.0 was 0.95 points worse than v0.1 on
+wild_khmer; v0.2.1 re-reads dense photo lines at the v0.1 threshold (0.6, chosen on wild_khmer
+training lines) and recovers most of it (14.99%). The line test sets were scored a second time for
+v0.2.1 because of this inference setting; nothing else was changed after the first scoring.
+KhmerST and SoyVitou differences are within their 95% intervals.
 
 Speed on an Apple-silicon MacBook (int8 reader, float detector; seconds per page, whole pipeline):
 

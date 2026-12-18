@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -55,7 +56,7 @@ class _Det:
 
 
 class _Reader:
-    def read_scored(self, crops, modality="print"):
+    def read_scored(self, crops, modality="print", rotate=None):
         return [{"text": f"line{i} {c.shape[1]}", "confidence": 0.5, "scores": {}, "reread": False} for i, c in enumerate(crops)]
 
 
@@ -208,3 +209,68 @@ def test_auto_red_removes_stamps_but_keeps_red_text_lines():
     assert (out[60, 200] != 255).any()                     # heading kept
     assert (out[250, 170] == 255).all()                    # stamp ring removed
     assert (P.drop_red(rgb)[60, 200] == 255).all()         # red="drop" removes both
+
+
+def test_junk_speck_at_the_edge():
+    assert P.is_junk("…", 0.99, at_edge=True)
+    assert P.is_junk("- -", 0.99, at_edge=True)
+    assert not P.is_junk("…", 0.99)
+    assert not P.is_junk("ក…", 0.99, at_edge=True)
+    assert not P.is_junk("12", 0.99, at_edge=True)
+
+
+def test_auto_modality_and_rotation_keep_the_confident_read():
+    from nary.infer import Reader
+
+    def fake_read(self, gray, modality, batch):
+        # wide crops read well; scene reads better than print
+        return [{"text": f"{modality}{g.shape[1] > g.shape[0]}", "scores": {}, "reread": False,
+                 "confidence": (0.5 if g.shape[1] > g.shape[0] else 0.2) + (0.2 if modality == "scene" else 0.0)}
+                for g in gray]
+
+    r = object.__new__(Reader)
+    r._read = fake_read.__get__(r)
+    tall = np.full((200, 40), 255, np.uint8)
+    wide = np.full((40, 200), 255, np.uint8)
+    out = r.read_scored([wide, tall], "auto", rotate=1.2)
+    assert out[0]["text"] == "sceneTrue" and out[0]["modality"] == "scene" and out[0]["rotation"] == 0
+    assert out[1]["text"] == "sceneTrue" and out[1]["rotation"] in (90, 270)
+    out = r.read_scored([tall], "print")                 # no rotate: read as given
+    assert out[0]["rotation"] == 0 and out[0]["modality"] == "print"
+
+
+def test_photo_modalities_use_the_photo_detector(monkeypatch):
+    calls = []
+
+    class _D:
+        def __init__(self, name):
+            self.name = name
+
+        def __call__(self, gray):
+            calls.append(self.name)
+            return []
+
+    r = object.__new__(P.PageReader)
+    r.detector, r.reader, r.red = _D("doc"), _Reader(), None
+    r._photo, r._photo_detector, r._repo = "hub", None, P.REPO
+    r._make = lambda path: _D(f"photo:{Path(path).name}")
+    monkeypatch.setattr(P, "photo_detector_path", lambda repo: Path("/x/detector_photo/detect.onnx"))
+    img = np.full((60, 200), 255, np.uint8)
+    for m in ("print", "scene", "auto", "handwriting"):
+        r.read(img, m)
+    assert calls == ["doc", "photo:detect.onnx", "photo:detect.onnx", "doc"]
+    # a repo without a photo detector falls back to the document detector
+    calls.clear()
+    r._photo_detector = None
+    monkeypatch.setattr(P, "photo_detector_path", lambda repo: None)
+    r.read(img, "scene")
+    assert calls == ["doc"]
+    # an explicit detector without a photo detector is used for every modality
+    calls.clear()
+    r._photo, r._photo_detector = None, None
+    r.read(img, "scene")
+    assert calls == ["doc"]
+
+
+def test_no_photo_detector_from_the_hub_by_default():
+    assert P.PHOTO_FROM_HUB is False
