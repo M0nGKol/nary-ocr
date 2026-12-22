@@ -114,3 +114,23 @@ the line reader takes about 1.4 s for the same page, so detection is not the bot
 
 The plumbing was checked end to end with a 60-step CPU model (F1 0.77 on 4 validation pages): the
 page run works, the numbers mean nothing yet. The oracle rows in `docs/PAGES.md` are the target.
+
+
+## Photo detector v2 (`STEP = 'photos2'`, planned 18 Dec 2026)
+
+Why: `detect_photo` won on khmerst_dev but missed the KHOB Level 2 bar (see above). Changes:
+- **Second photo dev set:** `wild_khmer_dev` (450 photos in splits/wild_khmer_val.txt, built by
+  `scripts/prepare_pages.py --wild-khmer`). `prepare_detect.py wild_khmer` now leaves them out of
+  training. `detect_photo` had trained on them, so v2 starts again from `detect_small`.
+- **Vertical text:** `data.rot90` turns partly labelled photo samples 90 degrees either way (0.15).
+- **More documents in the mix:** rendered 0.50, darayut 0.15, khmerst 0.20, wild_khmer 0.15.
+- **Self-labels (run 2b only):** `scripts/pseudo_detect.py` adds the document detector's boxes with
+  score >= 0.8 that lie away from every label. Checked by eye on 30 wild_khmer photos: `detect_photo`
+  almost never boxes unlabelled English next to Khmer (the partial-label loss treats the area just
+  around a label as background, and these datasets label only Khmer); `detect_small` does, with some
+  false boxes (pictures, railings) at lower scores.
+- Two runs, same settings except the self-labels: `detect_photo2a` (without) and `detect_photo2b` (with).
+
+Decide on dev sets only: wild_khmer_dev and khmerst_dev must both get better than `detect_small`
+(scene pages at 1280 px), and dev_rendered and newspaper_dev must not get worse. Only then score
+KHOB Level 2 once and release.

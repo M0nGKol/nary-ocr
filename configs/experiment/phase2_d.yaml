@@ -1,0 +1,37 @@
+# @package _global_
+# Retrain D (v0.3), after Retrain C (`phase2_edudoc`, the v0.2 reader), three changes in one run:
+# 1. 175 new units (vocab/vocab_d.json = vocab.json + nary.vocab.EXTRA_UNITS): super- and subscripts,
+#    ①-⑳, maths operators, sets and logic, arrows, Greek, units and currency, list and form marks.
+#    The run starts from Retrain C; each new unit's output row is copied from a similar old unit
+#    (² from 2, ① from 1, α from a) with its bias 2 lower (nary.train.grow_vocab_rows), so the reader
+#    keeps reading what it read before while it learns the new units.
+# 2. maths lines: khmer-renderer render.py --mix worksheet=6,symbols=4 -> Nary-ocr/nary-math
+#    (worksheet questions and answers with Unicode maths, Khmer words with sign snippets; all 175 units).
+#    New `math` slice, 5% of every batch.
+# 3. fill-in lines rendered again after the OdorMeanChey fix (its "." and ":" drew nothing, so the
+#    labels had dots the pictures did not): nary_leaders -> nary_leaders2.
+# Everything else as Retrain C. Replay 40% -> 35% to make room. nary.text.normalize now also writes
+# look-alikes one way (U+2212 minus -> "-", µ -> μ, ...), on every source.
+# Line counts: the kept train lines in shards/<source>/report.md (20 Dec 2026: nary_leaders2 28,669,
+# nary_math 55,972). KhmerEduDoc lines come from Drive nary/edudoc_pseudo, as for Retrain C.
+# Non-commercial: KhmerEduDoc (docs/DATA_RULES.md).
+# Gate (docs/RETRAIN.md): no validation source may get worse than Retrain C beyond noise.
+defaults:
+  - override /data: phase2
+run_name: phase2_d_${model.name}
+vocab_path: vocab/vocab_d.json
+data:
+  leaders: collapse
+  augment: {box_jitter: 0.5, scan: 0.25}
+  slices:
+    replay: {share: 0.35}
+    printed: {share: 0.25, sources: {text_book: 17302, edudoc_pseudo: 45072}}
+    leaders: {share: 0.03, modality: print, sources: {nary_leaders2: 28669}}
+    math: {share: 0.05, modality: print, sources: {nary_math: 55972}}
+  validation:
+    edudoc_pseudo: 587
+    nary_leaders2: 500
+    nary_math: 1000
+schedule: {epochs: 6, losses: [ctc], mean_width: 440}
+optim: {lr: 3.0e-5}
+init_from: ${checkpoint.hub_repo}:phase2_edudoc_${model.name}/last.ckpt

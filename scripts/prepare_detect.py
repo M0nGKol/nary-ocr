@@ -24,7 +24,8 @@ Sources (format and box rule in nary.detect.data):
             (nary.detect.targets). Boxes with text "" or "###" are "ignore". Pictures as stored
             (KhmerST boxes are drawn on the stored pixels, not the EXIF-rotated photo).
   wild_khmer vichetkao/wild_khmer (CC BY-NC 4.0, used with the author's written permission) train
-            photos; its test photos are never written. Boxes are axis-aligned bbox_2d on the
+            photos, except the 450 in splits/wild_khmer_val.txt (wild_khmer_dev pages, held out from
+            detector training since v0.2.3); its test photos are never written. Boxes are axis-aligned bbox_2d on the
             EXIF-rotated photo; rows are "partial" as for KhmerST.
             Photos are saved as JPEG with the long side at most --long-side (boxes scaled).
 Left out (see docs/DETECT.md): jonny122 newspaper pages (word boxes on many pages, axis-aligned
@@ -240,11 +241,15 @@ def wild_khmer(out: Path, long_side: int, limit: int | None = None) -> None:
     (out / "images").mkdir(parents=True, exist_ok=True)
     counts, n = Counter(), 0
     pf = pq.ParquetFile(local)
+    held_out = set((ROOT / "splits" / "wild_khmer_val.txt").read_text(encoding="utf-8").split())
     with open(out / "labels.jsonl", "w", encoding="utf-8") as f:
         for g in range(pf.num_row_groups):
             for row in pf.read_row_group(g, columns=["image", "text"]).to_pylist():
                 pid = f"train-{n:05d}"
                 n += 1
+                if pid in held_out:                         # wild_khmer_dev photos (prepare_pages.py)
+                    counts["dev photo, held out"] += 1
+                    continue
                 raw = Image.open(io.BytesIO(row["image"]["bytes"]))
                 stored = raw.size                               # boxes: 0-1000 of the stored size,
                 photo = ImageOps.exif_transpose(raw)            # placed on the EXIF-rotated photo

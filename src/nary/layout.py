@@ -15,15 +15,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-# Region labels. The first ten come from khmer-renderer labels v2; caption, footnote and figure
-# come from DocLayNet; stamp and signature are non-text marks (renderer "items").
+# Region labels. The first ten come from khmer-renderer labels v2; caption and footnote come from
+# DocLayNet; picture is a photo or image (DocLayNet "Picture"); figure is an emblem, logo or diagram;
+# stamp, signature and ornament are non-text marks (renderer "items").
 LABELS = ("title", "heading", "paragraph", "list_item", "table", "formula", "header", "footer",
-          "form_key", "form_value", "caption", "footnote", "figure", "stamp", "signature", "ornament")
+          "form_key", "form_value", "caption", "footnote", "picture", "figure", "stamp", "signature",
+          "ornament")
 
 # DocLayNet category_id -> Nary label (DocLayNet's own names kept in "orig").
 DOCLAYNET = {1: ("Caption", "caption"), 2: ("Footnote", "footnote"), 3: ("Formula", "formula"),
              4: ("List-item", "list_item"), 5: ("Page-footer", "footer"), 6: ("Page-header", "header"),
-             7: ("Picture", "figure"), 8: ("Section-header", "heading"), 9: ("Table", "table"),
+             7: ("Picture", "picture"), 8: ("Section-header", "heading"), 9: ("Table", "table"),
              10: ("Text", "paragraph"), 11: ("Title", "title")}
 
 

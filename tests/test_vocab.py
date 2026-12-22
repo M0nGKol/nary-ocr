@@ -36,3 +36,13 @@ def test_fallback_spelling_keeps_text_and_only_touches_rare_clusters():
     assert always[0] == v.index[common] and always[-1] == v.index[common]
     assert v.index[rare] not in always and len(always) == 2 + len(rare)
     assert v.encode(text, (np.random.default_rng(0), 0.0, 1000)) == v.encode(text)
+
+
+def test_vocab_d_is_vocab_plus_extra_units():
+    from pathlib import Path
+    from nary.vocab import EXTRA_UNITS, Vocab, allowed_chars, extended
+    root = Path(__file__).resolve().parents[1]
+    v, d = Vocab.load(root / "vocab/vocab.json"), Vocab.load(root / "vocab/vocab_d.json")
+    assert d.units == extended(v).units and len(d) == len(v) + 175
+    assert all(s in v.index for s in EXTRA_UNITS.values())
+    assert d.encode("x² ≤ ①")[:2] == [d.index["x"], d.index["²"]] and "①" in allowed_chars()

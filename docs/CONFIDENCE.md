@@ -52,6 +52,25 @@ Reliability (kept model, check half): 0.9–1.0 → 95.5% right (1,000 lines), 0
 By set (all lines): dev_rendered ECE 0.031, newspaper_dev 0.062, khmerst_dev 0.128 (only 214 lines;
 photos are the least reliable, treat their confidence as a rough guide).
 
+## Results (21 Dec 2026, reader `phase2_d_small`, v0.3)
+
+4,738 lines: dev_rendered 3,379, newspaper_dev 1,143, khmerst_dev 216; 82.9% read right.
+Check half (2,386 lines):
+
+| Confidence | Log loss | ECE | AUROC | Lines at >= 0.9 | Of those, right |
+|---|---|---|---|---|---|
+| raw `mean` (uncalibrated) | 0.502 | 0.136 | 0.838 | 94% | 86.9% |
+| `min` | 0.342 | 0.027 | 0.822 | 48% | 95.1% |
+| `min` + `mean` | 0.333 | 0.027 | 0.831 | 48% | 95.1% |
+| **`min` + `mean` + `chars`** (kept) | **0.318** | 0.031 | **0.846** | 48% | 95.6% |
+| `min` + `mean` + `path` + `chars` | 0.321 | 0.029 | 0.840 | 49% | 94.9% |
+
+Against `phase2_edudoc_small`: lower log loss (0.318 vs 0.336) and higher AUROC (0.846 vs 0.834), so
+the confidence separates right from wrong lines better; more lines reach 0.9 (48% vs 42%) at the same
+accuracy (95.6% vs 95.5%). ECE on the check half is 0.031 (was 0.020), but every set is better
+calibrated on its own: dev_rendered 0.029 (0.031), newspaper_dev 0.057 (0.062), khmerst_dev 0.109
+(0.128; 216 lines, photos still the least reliable).
+
 ## What did not help
 
 - **Re-reading unsure lines.** On newspaper_dev, lines under 0.9 (922 of 1,143) were read again with

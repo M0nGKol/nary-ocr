@@ -152,3 +152,81 @@ Page reader (detector `detect_small` + reader, ONNX int8), ordered page CER with
 - khmerst_dev: about 214 matched lines, so the +0.5 pt is within noise. Detector recall on these
   photos is 62.6% for both readers (the detector never saw scene photos).
 - Decision: `phase2_edudoc_small` is the v0.2 line reader (CC BY-NC 4.0, credit CADT-IDRI).
+
+## Retrain D (`experiment=phase2_d`, v0.3)
+
+One run from Retrain C (the v0.2 reader), three changes (details in the config):
+
+| Change | Data | Share of every batch |
+|---|---|---|
+| 175 new units: super/subscripts, ①-⑳, maths operators, sets and logic, arrows, Greek, units and currency, list and form marks (`vocab/vocab_d.json`, `nary.vocab.EXTRA_UNITS`) | - | - |
+| Maths lines: worksheet questions and answers with Unicode maths, Khmer words with sign snippets (all 175 units) | khmer-renderer `--mix worksheet=6,symbols=4`, `Nary-ocr/nary-math`, `nary_math` | 5% (new `math` slice) |
+| Fill-in lines rendered again after the OdorMeanChey fix | `Nary-ocr/nary-leaders2`, `nary_leaders2` (replaces `nary_leaders`) | 3% |
+| Replay to make room | phase 1 sources | 40% -> 35% |
+
+How the new units start: `nary.train.grow_vocab_rows` copies each new unit's rows (CTC head residual,
+bias, part embedding; decoder embedding) from a similar old unit (² from 2, ① from 1, α from a, ≤ from <)
+and starts its bias 2 lower, so on the first step the reader reads exactly what Retrain C read
+(checked in tests/test_train.py) and only learns when to pick the new unit.
+
+Also new in `nary.text.normalize` (every source and every score): look-alikes are written one way
+(U+2212 minus -> "-", µ -> μ, ⋅ -> ·, ∆ -> Δ, ✔ -> ✓, ✘ -> ✗). `scripts/prepare_datasets.py` now keeps
+lines with the new units (`nary.vocab.allowed_chars`): a source prepared from now on needs
+`vocab_d.json` to be trained on.
+
+The OdorMeanChey bug (found 18 Dec 2026): that font maps "." and ":" but draws nothing for them, so its
+fill-in lines had dots in the label and none in the picture, which teaches the reader to see "…" on
+blank space. khmer-renderer now draws those characters with the Latin font (`khmer_core.BAD_GLYPHS`).
+`nary_synth` (replay) has the same problem on the few OdorMeanChey lines with "." or ":"; not fixed
+(small share; its picture files would have to be read to find them).
+Found 20 Dec 2026 while checking the maths lines: Bayon and Koulen draw lowercase Latin as capitals
+(a line labelled "a) y = 6" showed "A) Y = 6"; 2,283 of the first 60,000 maths lines, 202 of the fill-in
+lines). khmer-renderer now draws all Latin letters in those two fonts with the Latin font, and both
+line sets were rendered again. `nary_synth` has the same problem on its Bayon/Koulen lines with Latin
+letters; not fixed yet (re-render it for v0.4).
+
+```bash
+# khmer-renderer (Mac, about 15 minutes with 6 workers)
+python render.py --total 30000 --mix leader=1 --out data/render_leaders2 --seed 17 --workers 6
+python make_shards.py --src data/render_leaders2 --out data/shards_leaders2 --name nary-leaders2 --val 1000
+hf upload Nary-ocr/nary-leaders2 data/shards_leaders2 . --repo-type dataset --private
+python render.py --total 60000 --mix worksheet=6,symbols=4 --out data/render_math --seed 11 --workers 6
+python make_shards.py --src data/render_math --out data/shards_math --name nary-math --val 2000
+hf upload Nary-ocr/nary-math data/shards_math . --repo-type dataset --private
+# nary-ocr: training shards
+python scripts/prepare_datasets.py --source nary_leaders2 --push
+python scripts/prepare_datasets.py --source nary_math --push
+```
+Then set `nary_leaders2` and `nary_math` in `configs/experiment/phase2_d.yaml` to the kept train line
+counts (`data/shards/<source>/report.md`), commit, push, and run `colab_train.ipynb` with
+`STEP = 'phase2_d'` (KhmerEduDoc lines from Drive `nary/edudoc_pseudo`, as for Retrain C).
+
+Gate: no validation source worse than Retrain C beyond noise (compare `phase2_d_small` with
+`phase2_edudoc_small` in the run logs), and the dev pages (dev_rendered, newspaper_dev, khmerst_dev)
+not worse with the exported model. Then export, calibrate, and score the locked tests once at release.
+
+### Retrain D results (21 Dec 2026)
+
+Validation CER (line sets), Retrain C final (step 19407) -> Retrain D final (step 7664): chanrith
+0.74% -> 0.80%, edudoc_pseudo 0.19 -> 0.21, khmerst 6.44 -> 6.70 (C moved 6.38-6.56 over its last
+checks; 318 lines), soyvitou_hw 5.98 -> 5.28, text_book 3.27 -> 3.31, thareah 22.15 -> 21.94,
+wild_khmer 17.79 -> 17.42; new sources nary_math 1.51% (4.93% at the first check) and nary_leaders2
+0.02%.
+
+Page reader (detector `detect_small`, ONNX int8, v0.2.2 page code), both readers run again on the
+same code (C's 17 Dec numbers above are from before the v0.2.1/v0.2.2 page fixes):
+
+| Dev set | Retrain C `phase2_edudoc_small` | Retrain D `phase2_d_small` |
+|---|---|---|
+| KhmerEduDoc dev, mismatch=False, ordered, dots collapsed | 14.65% | 14.67% |
+| dev_rendered, ordered, dots collapsed (kept) | 1.43% (3.42%) | 1.40% (3.39%) |
+| dev_rendered line CER, dots collapsed | 0.57% | 0.53% |
+| newspaper_dev, ordered | 6.91% | 6.84% |
+| newspaper_dev precision / F1 | 94.38% / 95.21% | 94.15% / 95.09% |
+| khmerst_dev line CER / page CER unordered (recall 63.16% both) | 7.74% / 32.65% | 7.61% / 32.56% |
+
+- Gate passed: no dev set worse beyond noise. khmerst's small line-validation rise does not show on
+  the khmerst_dev photos (line CER 7.74% -> 7.61%).
+- newspaper precision: 3 extra short lines across 41 pages (D is more confident on a few small boxes
+  that the junk rule dropped for C, e.g. a lone "ខែ").
+- Decision: `phase2_d_small` is the v0.3 line reader, after calibration (docs/CONFIDENCE.md).

@@ -232,3 +232,33 @@ def test_partial_rows_load_with_ignore(tmp_path):
     (tmp_path / "labels.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
     (page,) = load_folder(tmp_path)
     assert page.partial and len(page.polygons) == 1 and len(page.ignore) == 1
+
+
+def test_rot90_turns_photo_crops():
+    import random
+    from nary.detect.dataset import train_matrix
+    poly = [np.float32([[100, 200], [500, 200], [500, 240], [100, 240]])]
+    turned = 0
+    for seed in range(40):
+        M = train_matrix(800, 600, poly, 640, (800, 800), random.Random(seed), rot90=1.0)
+        q = cv2.perspectiveTransform(poly[0].reshape(-1, 1, 2).astype(np.float64), M).reshape(-1, 2)
+        turned += np.ptp(q[:, 1]) > np.ptp(q[:, 0])        # the wide line is now tall
+    assert turned == 40
+    M = train_matrix(800, 600, poly, 640, (800, 800), random.Random(0), rot90=0.0)
+    q = cv2.perspectiveTransform(poly[0].reshape(-1, 1, 2).astype(np.float64), M).reshape(-1, 2)
+    assert np.ptp(q[:, 0]) > np.ptp(q[:, 1])
+
+
+def test_pseudo_boxes_only_away_from_labels():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("pseudo_detect", Path(__file__).parents[1] / "scripts" / "pseudo_detect.py")
+    ps = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ps)
+    gray = np.full((400, 600), 255, np.uint8)
+    labelled = [[[50, 50], [300, 50], [300, 90], [50, 90]]]
+    found = [(np.float32([[60, 52], [290, 52], [290, 88], [60, 88]]), 0.95),     # on the label
+             (np.float32([[50, 200], [400, 200], [400, 240], [50, 240]]), 0.9),  # away: added
+             (np.float32([[50, 300], [400, 300], [400, 340], [50, 340]]), 0.5)]  # not confident
+    out = ps.new_lines(gray, labelled, found)
+    assert len(out) == 1 and out[0]["pseudo"] and not out[0]["ignore"] and out[0]["polygon"][0] == [50.0, 200.0]

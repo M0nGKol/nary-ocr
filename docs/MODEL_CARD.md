@@ -7,19 +7,20 @@ tags: [ocr, khmer, onnx, cpu, ctc, text-recognition, text-detection, document-ai
 datasets: [Nary-ocr/nary-synth]
 ---
 
-# Nary OCR Small (v0.2: page reader)
+# Nary OCR Small (v0.2.3: page reader)
 
 A small Khmer OCR model trained from scratch that runs on a laptop CPU. v0.2 reads **whole pages**:
 it finds every text line, puts the lines in reading order, reads them, and gives each line a
-calibrated confidence. v0.1 read single cropped lines only.
+calibrated confidence. v0.1 read single cropped lines only. v0.2.3 adds a reader that reads maths
+symbols (x², H₂O, ①, ±, ≤, →, Greek letters) and gives better-calibrated confidence.
 
-- **Pages:** KHOB Level 1 (government letters) **4.36% page CER** in reading order, 96.6% of lines found;
-  KhmerEduDoc test_setB 6.09%, test_setA 14.52%.
-- **Lines:** KHOB line CER **5.71%** (95% interval 4.88-6.79%; v0.1: 5.86%).
-- **Small:** 1.2M-parameter detector (4.7 MB ONNX) + 8.0M-parameter reader (14 MB int8 ONNX);
+- **Pages:** KHOB Level 1 (government letters) **4.26% page CER** in reading order, 96.5% of lines found;
+  KhmerEduDoc test_setB 6.02%, test_setA 14.49%.
+- **Lines:** KHOB line CER **5.63%** (95% interval 4.81-6.75%; v0.2.0: 5.71%, v0.1: 5.86%).
+- **Small:** 1.2M-parameter detector (4.7 MB ONNX) + 8.1M-parameter reader (14 MB int8 ONNX);
   about 0.3-1 s per A4 page on a MacBook CPU (all cores), 1.3 s on one core.
-- **Confidence you can use:** lines at confidence >= 0.9 are read right 95.5% of the time on the dev
-  pages (calibration error 0.020).
+- **Confidence you can use:** lines at confidence >= 0.9 are read right 95.6% of the time on the dev
+  pages (48% of lines reach 0.9; calibration error 0.031).
 
 ## How to use
 
@@ -65,46 +66,57 @@ newlines, runs of 4+ dots counted as one character. All runs: int8 reader, float
 
 | Test set (scored once, at release) | Pages | Detection F1 | Line CER | Page CER, in order |
 | --- | --- | --- | --- | --- |
-| KHOB Level 1 (government letters, 4 versions each) | 58 | 90.68% (recall 96.62%) | 2.20% | **4.36%** |
-| KHOB Level 2 (photos, partly labelled) | 800 | recall 79.05% | 5.67% | - |
-| KhmerEduDoc test_setA (educational pages) | 60 | - | - | 14.52% |
-| KhmerEduDoc test_setB (documents 1952-2003) | 100 | - | - | 6.09% |
+| KHOB Level 1 (government letters, 4 versions each) | 58 | 93.17% (recall 96.51%) | 2.18% | **4.26%** |
+| KHOB Level 2 (photos, partly labelled) | 800 | recall 78.51% | 4.89% | 16.23% (unordered) |
+| KhmerEduDoc test_setA (educational pages) | 60 | - | - | 14.49% |
+| KhmerEduDoc test_setB (documents 1952-2003) | 100 | - | - | 6.02% |
 
-With the true line boxes instead of the detector, KHOB Level 1 page CER is 2.01%, so about half of
-the page error comes from finding the lines. Reading order agreed with the truth on 99.75% of line
-pairs. KHOB Level 1 by source (page CER): Messenger 3.37%, scanner 3.66%, scanner app 4.53%, PDF 5.77%.
+v0.2.0 (v0.2 reader): KHOB Level 1 4.36% (recall 96.62%), Level 2 recall 79.05% and line CER 5.67%,
+KhmerEduDoc test_setA 14.52%, test_setB 6.09%. A fine-tuned photo detector (`detect_photo2b`) was also scored once on KHOB Level 2
+for v0.2.3 and not shipped: it found 77.43% of lines, page CER 21.31% unordered. With the shipped
+detector, Level 2 recall is 78.51% (v0.2.0: 79.05%): the detector is the same, so the difference comes
+from the page clean-up added in v0.2.1-v0.2.2 (split boxes kept whole, junk and edge specks dropped);
+the new reader reads the lines it gets better (line CER 5.67% -> 4.89%, page CER 16.96% -> 16.23%).
+
+With the true line boxes instead of the detector, KHOB Level 1 page CER is 2.02%, so about half of
+the page error comes from finding the lines. Reading order agreed with the truth on 99.76% of line
+pairs. KHOB Level 1 by source (page CER): Messenger 3.27%, scanner 3.52%, scanner app 4.42%, PDF 5.74%.
 Detection precision on KHOB is a lower bound: KHOB's boxes may not cover all printed text on a page.
 
 | Dev set (used for decisions) | Pages | Detection F1 | Line CER | Page CER, in order |
 | --- | --- | --- | --- | --- |
-| Rendered pages (6 layouts, 4 styles) | 100 | 99.91% | 0.60% | 1.49% |
-| KhmerEduDoc dev (real scans, text only) | 293 | - | - | 14.38% |
-| Rendered newspapers (jonny122 validation, 1-column pages) | 22 | 92.36% | 6.29% | 6.97% |
-| KhmerST photos (partly labelled) | 155 | recall 62.57% | 8.31% | - |
+| Rendered pages (6 layouts, 4 styles) | 100 | 99.85% | 0.53% | 1.40% |
+| KhmerEduDoc dev (real scans, text only) | 293 | - | - | 14.67% |
+| Rendered newspapers (jonny122 validation) | 41 | 95.09% | 5.35% | 6.84% |
+| KhmerST photos (partly labelled) | 155 | recall 63.16% | 7.61% | - |
+| Rendered maths and symbol lines (line reader only) | 1,000 lines | - | 1.51% | - |
 
 KhmerEduDoc page CER is against Gemini transcripts that include page furniture and their own
 conventions, so it overstates reading errors; tables are its weakest part.
 
 Line reader on cropped lines (same crops as v0.1; KHOB CER):
 
-| Test set | Kind | Lines | v0.1 | v0.2.0 | v0.2.1 |
-| --- | --- | --- | --- | --- | --- |
-| KHOB (all) | print | 4,018 | 5.86% | **5.71%** | **5.71%** |
-| KHOB L1 PDF / Messenger / scanner / scanner app | print | 1,803 | 2.97 / 3.13 / 3.43 / 5.04% | 2.78 / 2.82 / 3.30 / 4.48% | 2.78 / 2.82 / 3.30 / 4.48% |
-| KHOB L2 day / night photos | print | 2,215 | 4.05 / 13.05% | 4.03 / 13.01% | 4.03 / 13.01% |
-| KHOB, text not seen in training | print | 2,325 | 8.06% | 7.89% | 7.89% |
-| KhmerST (last 10% of photos) | scene | 357 | 5.47% | 5.80% | 5.76% |
-| wild_khmer test | scene | 2,802 | 14.62% | 15.57% | 14.99% |
-| Thareah test | handwriting | 289 | 23.37% | 22.94% | 22.94% |
-| SoyVitou handwriting (10%) | handwriting | 420 | 5.45% | 5.86% | 5.86% |
+| Test set | Kind | Lines | v0.1 | v0.2.0 | v0.2.1 | v0.2.3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| KHOB (all) | print | 4,018 | 5.86% | 5.71% | 5.71% | **5.63%** |
+| KHOB L1 PDF / Messenger / scanner / scanner app | print | 1,803 | 2.97 / 3.13 / 3.43 / 5.04% | 2.78 / 2.82 / 3.30 / 4.48% | 2.78 / 2.82 / 3.30 / 4.48% | 2.76 / 2.78 / 3.17 / 4.69% |
+| KHOB L2 day / night photos | print | 2,215 | 4.05 / 13.05% | 4.03 / 13.01% | 4.03 / 13.01% | 3.93 / 12.81% |
+| KHOB, text not seen in training | print | 2,325 | 8.06% | 7.89% | 7.89% | 7.81% |
+| KhmerST (last 10% of photos) | scene | 357 | 5.47% | 5.80% | 5.76% | 5.68% |
+| wild_khmer test | scene | 2,802 | 14.62% | 15.57% | 14.99% | 14.24% |
+| Thareah test | handwriting | 289 | 23.37% | 22.94% | 22.94% | 22.40% |
+| SoyVitou handwriting (10%) | handwriting | 420 | 5.45% | 5.86% | 5.86% | 5.89% |
 
 v0.2 is better on printed documents. On scene text v0.2.0 was 0.95 points worse than v0.1 on
 wild_khmer; v0.2.1 re-reads dense photo lines at the v0.1 threshold (0.6, chosen on wild_khmer
 training lines) and recovers most of it (14.99%). The line test sets were scored a second time for
 v0.2.1 because of this inference setting; nothing else was changed after the first scoring.
-KhmerST and SoyVitou differences are within their 95% intervals.
+KhmerST and SoyVitou differences are within their 95% intervals. v0.2.3 (new reader) was scored
+once, with the same settings: it is as good or better on every set except KHOB scanner-app crops
+(4.48% -> 4.69%); wild_khmer improves 14.99% -> 14.24% and Thareah 22.94% -> 22.40%.
 
-Speed on an Apple-silicon MacBook (int8 reader, float detector; seconds per page, whole pipeline):
+Speed on an Apple-silicon MacBook (int8 reader, float detector; seconds per page, whole pipeline;
+measured for v0.2.0, the v0.2.3 reader is 1% larger):
 
 | Pages | Size | Lines | All cores | One core | Time split (detect / order / read) |
 | --- | --- | --- | --- | --- | --- |
@@ -117,9 +129,11 @@ Speed on an Apple-silicon MacBook (int8 reader, float detector; seconds per page
 - **Detector:** 1.2M parameters, grey input, 3x7 depthwise kernels, shrink-and-grow text kernels
   (0.3 x line height), trained 30,000 steps on rendered pages and Darayut's official-document pages.
 - **Reader:** SVTRv2-style encoder (conv stem, [3, 6, 3] blocks, widths 96/192/256, row-attention
-  pooling), 48 px high input, one CTC frame per 8 px, compositional CTC head over 3,775 outputs
-  (3,500 Khmer clusters, 270 code points, 5 specials). v0.2 adds real scanned textbook lines and
-  fill-in (dot leader) lines, and trains runs of 4+ dots as one "…".
+  pooling), 48 px high input, one CTC frame per 8 px, compositional CTC head over 3,950 outputs
+  (3,500 Khmer clusters, 270 code points, 5 specials, and 175 maths, symbol and mark units added in
+  v0.2.3, each started from a similar existing unit). v0.2 adds real scanned textbook lines and
+  fill-in (dot leader) lines, and trains runs of 4+ dots as one "…"; v0.2.3 adds rendered maths
+  worksheet and symbol lines (6 epochs from the v0.2 reader).
 
 ## Training data
 
@@ -133,7 +147,8 @@ Reader, phase 2 and v0.2: KrorngAI/KhmerST (MIT), vichetkao/wild_khmer (CC BY-NC
 author's written permission), Thareah/khmer-handwriting (MIT), SoyVitou/khmer-handwritten-dataset-4.2k
 (MIT), **CADT-IDRI/KhmerEduDoc** (CC BY-NC 4.0, gated: 45,072 line crops from 20 of its training
 files, labelled where Nary's page reader and the dataset's Gemini page transcripts agree exactly;
-the crops are not redistributed), and Nary's own rendered fill-in lines.
+the crops are not redistributed), and Nary's own rendered fill-in lines and (v0.2.3) maths
+worksheet and symbol lines (STIX Two and DejaVu fonts for the symbols).
 
 Detector: Nary's own rendered pages (khmer-renderer) and Darayut/khmer-textline-dataset v1 and v2 (MIT).
 
@@ -151,15 +166,17 @@ wild_khmer, and to every dataset author listed above.
 ## Limitations
 
 - **Sign and street photos:** the detector finds only about 63% of labelled sign text (KhmerST) and
-  79% of labelled lines in KHOB phone photos (it was trained on documents). Use it on photos with care.
+  about 79% of labelled lines in KHOB phone photos (it was trained on documents). Use it on photos with
+  care; a photo detector is planned for v0.4.
 - Night photos (13% line CER) and free handwriting (Thareah, 23%) are still the reader's weakest areas.
 - **Tables** come out as rows of cells in reading order, without table structure; layout (headings,
   table cells, form fields) is planned for v0.3.
-- **Maths** (formulas) is not supported.
+- **Maths:** symbols are read as Unicode (x², H₂O, ①, ±, ≤, →); the layout of formulas (fractions,
+  roots over several characters, matrices) is not. LaTeX output is planned with document parsing.
 - **Legacy-font PDFs** are read from the image; converting Limon/ABC text layers is planned.
 - **Handwriting** on whole pages is untested; single handwritten lines work (see the line results).
-- Confidence was fitted on dev pages: it is reliable for printed pages, rougher for photos (214
-  photo lines in the fit).
+- Confidence was fitted on dev pages: it is reliable for printed pages, rougher for photos (216
+  photo lines in the fit; calibration error 0.109 on photos vs 0.029 on rendered pages).
 
 ## Citation
 
@@ -168,7 +185,7 @@ wild_khmer, and to every dataset author listed above.
   author  = {Chan Ekmongkol},
   title   = {Nary OCR: a small Khmer OCR model trained from scratch},
   year    = {2026},
-  version = {0.2.0},
+  version = {0.2.3},
   url     = {https://github.com/M0nGKol/nary-ocr}
 }
 ```

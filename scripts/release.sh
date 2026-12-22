@@ -20,7 +20,12 @@ grep -q "^version = \"$V\"" pyproject.toml || { echo "pyproject.toml is not vers
 grep -q "__version__ = \"$V\"" src/nary/__init__.py || { echo "src/nary/__init__.py is not $V"; exit 1; }
 grep -q "^## $TAG" CHANGELOG.md || { echo "CHANGELOG.md has no '## $TAG' section"; exit 1; }
 grep -q "@$TAG" space/requirements.txt || { echo "space/requirements.txt does not pin @$TAG"; exit 1; }
-if grep -n "KHOB_L2_" docs/MODEL_CARD.md; then echo "fill in the KHOB Level 2 numbers in docs/MODEL_CARD.md first"; exit 1; fi
+if grep -n "KHOB_L2_\|TBD_" docs/MODEL_CARD.md CHANGELOG.md space/app.py; then echo "fill in the TBD_ / KHOB_L2_ placeholders above first"; exit 1; fi
+READER_DIR="${READER:-}"          # set READER=<exported reader folder> to upload a new reader (model files at the top)
+if [ -n "$READER_DIR" ]; then
+  for f in model.onnx model.int8.onnx nary.json vocab.json; do [ -f "$READER_DIR/$f" ] || { echo "$READER_DIR/$f missing"; exit 1; }; done
+  grep -q '"calibration"' "$READER_DIR/nary.json" || { echo "$READER_DIR/nary.json has no calibration (scripts/calibrate.py fit --write)"; exit 1; }
+fi
 PHOTO_DET="${PHOTO_DETECTOR:-}"   # set PHOTO_DETECTOR=<onnx folder> to upload a photo detector as detector_photo/
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first (git status is not clean)"; exit 1; }
 if grep -rIlE "hf_[A-Za-z0-9]{30,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}" \
@@ -49,7 +54,15 @@ NOTES="$(awk -v t="## $TAG" '$0 ~ "^"t {on=1; next} on && /^## v/ {exit} on' CHA
 (cd "$PUB" && gh release create "$TAG" --title "Nary $TAG" --notes "$NOTES") \
   || echo "(release $TAG exists already; edit it on GitHub if needed)"
 
-echo "== 5/6 photo detector, Space ($SPACE)"
+echo "== 5/6 weights, Space ($SPACE)"
+if [ -n "$READER_DIR" ]; then
+  PREV="$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)"
+  [ -n "$PREV" ] && { hf repos tag create "$MODEL" "$PREV" 2>/dev/null || echo "(Hub tag $PREV exists already)"; }
+  STAGE="$(mktemp -d)"
+  cp "$READER_DIR"/model.onnx "$READER_DIR"/model.int8.onnx "$READER_DIR"/nary.json "$READER_DIR"/vocab.json "$STAGE"/
+  hf upload "$MODEL" "$STAGE" . --commit-message "Reader for $TAG"
+  rm -rf "$STAGE"
+fi
 if [ -n "$PHOTO_DET" ] && [ -f "$PHOTO_DET/detect.onnx" ]; then
   hf upload "$MODEL" "$PHOTO_DET" detector_photo --include detect.onnx detect.json \
     --commit-message "Photo detector for $TAG"
@@ -58,5 +71,6 @@ hf upload "$SPACE" space . --repo-type space --commit-message "Nary $TAG"
 
 echo "== 6/6 model card ($MODEL)"
 hf upload "$MODEL" docs/MODEL_CARD.md README.md --commit-message "Model card for $TAG"
+hf repos tag create "$MODEL" "$TAG" 2>/dev/null || echo "(Hub tag $TAG exists already)"
 
 echo "Done: $TAG. Check https://huggingface.co/spaces/$SPACE after it rebuilds (2-5 min)."

@@ -157,7 +157,7 @@ def main(cfg: DictConfig) -> None:
     val_pages = val_pages[: d.val_pages]
     total = int(cfg.schedule.max_steps)
     weights = {s.name: s.get("weight", 1.0) for s in d.sources}
-    train_ds = DetectDataset(train_pages, True, d.crop, d.long_side, seed=cfg.seed)
+    train_ds = DetectDataset(train_pages, True, d.crop, d.long_side, seed=cfg.seed, rot90=d.get("rot90", 0.0))
     train_dl = torch.utils.data.DataLoader(
         train_ds, batch_size=d.batch_size, num_workers=d.workers, collate_fn=collate_train,
         sampler=weighted_sampler(train_pages, weights, total * d.batch_size + d.batch_size, cfg.seed),

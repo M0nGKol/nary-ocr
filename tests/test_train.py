@@ -78,3 +78,29 @@ def test_ema_foreach_matches_plain_lerp():
     ema.on_train_batch_end(T(), m)
     for n, p in m.model.named_parameters():
         assert torch.allclose(ema.shadow[n], before[n] + 0.1 * (p - before[n]))
+
+
+def test_grow_vocab_keeps_old_outputs_and_copies_similar_rows():
+    from nary.train import NEW_UNIT_BIAS, grow_vocab_rows
+    from nary.vocab import EXTRA_UNITS, extended
+    cfg = OmegaConf.load(ROOT / "configs/model/tiny.yaml")
+    old_v = Vocab.load(ROOT / "vocab/vocab.json")
+    new_v = extended(old_v)
+    assert new_v.units[: len(old_v)] == old_v.units and len(new_v) == len(old_v) + len(EXTRA_UNITS)
+    torch.manual_seed(0)
+    old = NaryOCR.from_config(cfg, old_v).eval()
+    new = NaryOCR.from_config(cfg, new_v).eval()
+    state = {k: v.clone() for k, v in old.state_dict().items()}
+    grown = grow_vocab_rows(state, new, new_v)
+    assert any(k.endswith("ctc_head.parts") for k in grown) and any(k.endswith("ctc_head.bias") for k in grown)
+    new.load_state_dict(state, strict=True)
+    x, mod = torch.rand(2, 1, 48, 160), torch.zeros(2, dtype=torch.long)
+    with torch.no_grad():
+        lo, ln = old(x, mod)["ctc_logits"], new(x, mod)["ctc_logits"]
+    assert torch.allclose(ln[..., : len(old_v)], lo, atol=1e-5)              # same scores for old units
+    w_old, w_new = old.ctc_head.weight(), new.ctc_head.weight()
+    n = len(old_v)
+    assert torch.allclose(w_new[:n], w_old, atol=1e-6)                      # old units unchanged
+    i, j = new_v.index["²"], old_v.index["2"]
+    assert torch.allclose(w_new[i], w_old[j], atol=1e-6)                    # ² starts as 2
+    assert torch.isclose(new.ctc_head.bias[i], old.ctc_head.bias[j] + NEW_UNIT_BIAS)

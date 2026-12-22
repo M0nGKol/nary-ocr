@@ -248,7 +248,7 @@ def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", mark
         h = max(1.0, float(q[:, 1].max() - q[:, 1].min()))
         edge = (q[:, 0].min() < -0.2 * h or q[:, 1].min() < -0.2 * h or q[:, 0].max() > W + 0.2 * h
                 or q[:, 1].max() > H + 0.2 * h)
-        if junk and is_junk(r["text"], r["confidence"], edge):
+        if junk and is_junk(r["text"], r["confidence"], edge or modality in PHOTO_MODALITIES):
             continue
         out.append({"polygon": np.asarray(found[i][0], np.float32), "text": r["text"],
                     "confidence": r["confidence"], "box_score": round(float(found[i][1]), 4)})

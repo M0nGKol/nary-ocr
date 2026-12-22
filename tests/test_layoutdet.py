@@ -1,0 +1,138 @@
+import json
+
+import cv2
+import numpy as np
+import pytest
+import torch
+
+from nary.layout import LABELS, rect
+from nary.layoutdet.dataset import LABEL_ID, LayoutDataset, collate, load_pages, weighted_sampler
+from nary.layoutdet.metrics import LayoutScore, table
+from nary.layoutdet.model import STRIDE, ExportWrapper, LayoutDetector
+from nary.layoutdet.targets import box_iou, decode, make_targets, page_boxes
+from nary.layoutdet.train import focal_loss, layout_loss
+
+
+def _boxes():
+    return np.array([[40, 32, 360, 96], [40, 120, 600, 400], [420, 440, 520, 500]], np.float32), np.array([0, 2, 14])
+
+
+def test_targets_decode_round_trip():
+    boxes, ids = _boxes()
+    t = make_targets(boxes, ids, 512, 640, len(LABELS))
+    assert t["heat"].shape == (len(LABELS), 512 // STRIDE, 640 // STRIDE)
+    assert t["mask"].sum() == 3 and t["heat"].max() == 1.0
+    found = decode(t["heat"], t["size"], t["offset"], thresh=0.99)
+    assert sorted(f[1] for f in found) == sorted(ids.tolist())
+    for b, lab, _ in found:
+        assert box_iou(b[None], boxes[ids == lab])[0, 0] > 0.97
+
+
+def test_decode_scale_and_nms():
+    boxes, ids = _boxes()
+    t = make_targets(boxes * 0.5, ids, 256, 320, len(LABELS))
+    found = decode(t["heat"], t["size"], t["offset"], thresh=0.99, scale=0.5)
+    assert len(found) == 3 and all(box_iou(b[None], boxes[ids == lab])[0, 0] > 0.95 for b, lab, _ in found)
+    # the same box twice on two labels: NMS keeps the better one only
+    heat = np.zeros((len(LABELS), 20, 20), np.float32)
+    heat[0, 10, 10], heat[2, 10, 10] = 0.9, 0.6
+    size = np.full((2, 20, 20), np.log(8), np.float32)
+    found = decode(heat, size, np.zeros((2, 20, 20), np.float32), thresh=0.3)
+    assert [(f[1], round(f[2], 1)) for f in found] == [(0, 0.9)]
+
+
+def test_page_boxes_skips_unknown_and_tiny():
+    regs = [{"label": "paragraph", "polygon": rect(0, 0, 100, 50)}, {"label": "nope", "polygon": rect(0, 0, 9, 9)},
+            {"label": "stamp", "polygon": rect(5, 5, 7, 30)}]
+    b, i = page_boxes(regs, LABEL_ID, 0.5)
+    assert b.tolist() == [[0, 0, 50, 25]] and i.tolist() == [LABEL_ID["paragraph"]]
+
+
+def test_layout_score():
+    boxes, ids = _boxes()
+    sc = LayoutScore(LABELS)
+    pred = [(boxes[0], 0, 0.9), (boxes[1] + 2, 2, 0.8), (boxes[1], 2, 0.4), (np.array([0, 0, 10, 10.]), 14, 0.5)]
+    sc.add(pred, boxes, ids)
+    s = sc.summary()
+    assert s["title"]["ap50"] == 1.0 and s["paragraph"]["ap50"] == 1.0 and s["paragraph"]["extra"] == 1
+    assert s["stamp"]["ap50"] == 0.0 and s["stamp"]["extra"] == 1
+    assert abs(s["_all"]["map50"] - 2 / 3) < 1e-6 and s["_all"]["recall"] == 2 / 3
+    assert "| **all** |" in table(s)
+
+
+@pytest.mark.parametrize("size", ["tiny", "small"])
+def test_model_shapes_and_export_wrapper(size):
+    m = LayoutDetector(size).eval()
+    with torch.inference_mode():
+        out = m(torch.full((2, 1, 256, 192), 200.0))
+        heat, sz, off = ExportWrapper(m)(torch.full((1, 1, 256, 192), 200.0))
+    assert out["heat_logits"].shape == (2, len(LABELS), 64, 48) and out["size"].shape == (2, 2, 64, 48)
+    assert heat.min() >= 0 and heat.max() <= 1 and off.min() >= 0 and off.max() <= 1 and sz.shape[1] == 2
+
+
+def test_loss_finite_and_lower_for_right_heat():
+    boxes, ids = _boxes()
+    t = {k: torch.from_numpy(v)[None] for k, v in make_targets(boxes, ids, 512, 640, len(LABELS)).items()}
+    pred = {"heat_logits": torch.full_like(t["heat"], -2.19), "size": torch.zeros_like(t["size"]),
+            "offset": torch.full_like(t["offset"], 0.5)}
+    parts = layout_loss(pred, t)
+    assert all(torch.isfinite(v) for v in parts.values())
+    # a perfect heat map scores a much lower focal loss than the starting one
+    good = focal_loss(torch.logit(t["heat"].clamp(1e-4, 1 - 1e-4)), t["heat"])
+    assert good < focal_loss(pred["heat_logits"], t["heat"]) / 10
+
+
+def _write_pages(tmp_path, n=3):
+    (tmp_path / "images").mkdir()
+    with open(tmp_path / "layout.jsonl", "w") as f:
+        for k in range(n):
+            img = np.full((400 + 40 * k, 300), 230, np.uint8)
+            cv2.rectangle(img, (30, 40), (270, 90), 20, -1)
+            cv2.imwrite(str(tmp_path / f"images/p{k}.jpg"), img)
+            f.write(json.dumps({"key": f"p{k}", "image": f"images/p{k}.jpg", "width": 300, "height": 400 + 40 * k,
+                                "regions": [{"id": 0, "label": "title", "polygon": rect(30, 40, 270, 90)}],
+                                "items": [{"label": "stamp", "polygon": rect(200, 300, 260, 360)}]}) + "\n")
+    return tmp_path / "layout.jsonl"
+
+
+def test_dataset_and_collate(tmp_path):
+    pages = load_pages(_write_pages(tmp_path), "rendered")
+    ds = LayoutDataset(pages, train=True, long_side=(256, 320))
+    batch = collate([ds[0], ds[1], ds[2]])
+    B, _, H, W = batch["image"].shape
+    assert B == 3 and H % 32 == 0 and W % 32 == 0
+    assert batch["heat"].shape == (3, len(LABELS), H // 4, W // 4) and batch["mask"].sum() == 6
+    assert [len(b) for b in batch["boxes"]] == [2, 2, 2]
+    val = LayoutDataset(pages, train=False, val_long_side=320)[1]
+    assert "heat" not in val and max(val["image"].shape) <= 320 + 31
+
+
+def test_weighted_sampler_shares():
+    pages = [{"source": "a"}] * 10 + [{"source": "b"}] * 90
+    idx = list(weighted_sampler(pages, {"a": 0.5, "b": 0.5}, 4000, seed=0))
+    share_a = np.mean([pages[i]["source"] == "a" for i in idx])
+    assert 0.45 < share_a < 0.55
+
+
+def test_rendered_conversion(tmp_path):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("layout_data", Path(__file__).parents[1] / "scripts/layout_data.py")
+    ld = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ld)
+    src = tmp_path / "render"
+    (src / "images").mkdir(parents=True)
+    cv2.imwrite(str(src / "images/page_00000.png"), np.full((2000, 1400), 240, np.uint8))
+    row = {"key": "page_00000", "image": "images/page_00000.png", "layout": "official", "width": 1400, "height": 2000,
+           "lines": [{"polygon": rect(100, 100, 900, 160), "text": "ក", "role": "title"}],
+           "regions": [{"id": 0, "label": "title", "order": 0, "polygon": rect(100, 100, 900, 160), "lines": [0]},
+                       {"id": 1, "label": "weird", "order": 1, "polygon": rect(0, 0, 10, 10)}],
+           "items": [{"label": "stamp", "polygon": rect(1000, 1600, 1300, 1900)}]}
+    (src / "labels.jsonl").write_text(json.dumps(row) + "\n")
+    rep = ld.rendered(src, tmp_path / "out" / "train", long_side=1000)
+    assert rep["pages"] == 1 and rep["regions"] == {"title": 1, "stamp": 1} and rep["skipped"] == {"label weird": 1}
+    page = next(iter(load_pages(tmp_path / "out/train/layout.jsonl", "rendered")))
+    assert page["height"] == 1000 and page["regions"][0]["polygon"][0] == [50.0, 50.0]
+    assert cv2.imread(page["image"], cv2.IMREAD_GRAYSCALE).shape == (1000, 700)
+    ld.pack(tmp_path / "out", tmp_path / "tars")
+    assert [p.name for p in (tmp_path / "tars").iterdir()] == ["train-000.tar"]

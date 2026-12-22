@@ -88,3 +88,36 @@ class Vocab:
                 out.append(i)
             prev = i
         return self.decode(out)
+
+
+# ---------------------------------------------------------------- Retrain D (v0.3): maths and signs
+# 175 single-character units added after the 3,775 of vocab/vocab.json (vocab/vocab_d.json), each
+# with the old unit whose output row it starts from (Retrain D copies that row; nary.train).
+def _pairs(new: str, old: str) -> dict[str, str]:
+    assert len(new) == len(old), (new, old)
+    return dict(zip(new, old))
+
+
+EXTRA_UNITS: dict[str, str] = {
+    **_pairs("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ", "0123456789+-=()ni"),                       # superscripts (17)
+    **_pairs("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ", "0123456789+-=()aeoxhklmnpst"),  # subscripts (27)
+    **_pairs("".join(chr(c) for c in range(0x2460, 0x2474)), "12345678911111111112"),  # ① .. ⑳ (20)
+    **_pairs("±∓·≤≥≠≈≡∝∛∑∏∫∂∇′″∠⊥∥△∘∴∵‰", "+-.<>=~=~√EnfdV'\"<T|Ao..%"),          # operators (25)
+    **_pairs("∈∉⊂⊃⊆⊇∪∩∅∀∃¬∧∨", "eecccDunOAE-^v"),                                # sets, logic (14)
+    **_pairs("→←↔⇒⇐⇔⇌↑↓", "---===-||"),                                            # arrows (9)
+    **_pairs("αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩ", "aByde5n0ikluvEonpotuoxyw" + "rA0AEnEOYO"),  # Greek (34)
+    **_pairs("ℓ℃℉€£¥₫฿©®™§¶№", "lCFELYdBcRTSPN"),                                   # units, currency (14)
+    **_pairs("●○■□▪▫◆◇★☆✓✗☐☑☒", "•o•o•o•o**vxovx"),                                 # marks (15)
+}
+assert len(EXTRA_UNITS) == 175
+
+
+def extended(vocab: "Vocab", extra: dict[str, str] = EXTRA_UNITS) -> "Vocab":
+    """The vocabulary with `extra` appended (old ids unchanged)."""
+    return Vocab(vocab.units + [u for u in extra if u not in vocab.index])
+
+
+def allowed_chars() -> set[str]:
+    """Characters a training label may hold (scripts/prepare_datasets.py): the fallback set plus
+    the Retrain D units. Lines with these characters need vocab_d.json to be trained on."""
+    return set(default_fallback()) | set(EXTRA_UNITS)

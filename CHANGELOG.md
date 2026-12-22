@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.2.3 (December 2026): maths symbols and better confidence
+
+New reader; the detectors are unchanged and the code changes are small.
+
+- New reader (Retrain D, `phase2_d_small`): 175 new output units (3,775 -> 3,950): super- and
+  subscripts (x², H₂O, 10⁻³), circled numbers ①-⑳, maths operators (± ≤ ≥ ≠ ≈ ∑ ∫ √ ∠ ⊥), sets and
+  logic (∈ ⊂ ∪ ∀), arrows (→ ⇒ ⇌), Greek letters, units (ℓ ℃ ‰) and list and form marks (● ■ ☐ ✓).
+  Trained on Nary's own rendered maths worksheet and symbol lines and on fill-in (dot leader) lines
+  drawn again after two font bugs were fixed (OdorMeanChey drew "." and ":" as nothing; Bayon and
+  Koulen drew lowercase Latin as capitals). Look-alikes are written one way (− -> -, µ -> μ, ⋅ -> ·,
+  ∆ -> Δ, ✔ -> ✓, ✘ -> ✗).
+- Dev results against the v0.2 reader, same detector and page code: rendered maths lines 1.51% CER
+  (could not be read before), rendered pages 1.43% -> 1.40%, newspapers 6.91% -> 6.84%, sign photos
+  line CER 7.74% -> 7.61%, KhmerEduDoc dev 14.65% -> 14.67% (unchanged).
+- Confidence refitted for the new reader: 48% of lines (was 42%) reach >= 0.9 and 95.6% of those are
+  read right (was 95.5%); AUROC 0.834 -> 0.846.
+- Photo detector: still not shipped. `detect_photo2b` (fine-tuned on KhmerST and wild_khmer train
+  photos with self-labels for their unlabelled text, 90-degree turns) found more lines on both dev photo
+  sets (held-out wild_khmer photos 57.5% -> 71.0%, KhmerST 63.2% -> 74.0%), but on the locked KHOB
+  Level 2 photos it found 77.43% of lines (v0.2.0: 79.05%) with page CER 21.31% unordered (16.96%), so
+  it failed the rule fixed before scoring (docs/RELEASE_v0.2.3.md). Photo detection moves to v0.4.
+- Locked tests (scored once): KHOB Level 1 page CER 4.36% -> 4.26% (lines found 96.51%), KhmerEduDoc
+  test_setA 14.52% -> 14.49%, test_setB 6.09% -> 6.02%; KHOB Level 2 recall 78.51% (79.05%), line CER
+  5.67% -> 4.89%, page CER 16.96% -> 16.23%; KHOB line CER 5.71% -> 5.63%, wild_khmer 14.99% -> 14.24%, Thareah 22.94% -> 22.40%.
+- Training (no released model yet): layout detector code for v0.3 (`nary.layoutdet`), rendered layout
+  pages with region labels, DocLayNet conversion.
+
 ## v0.2.2 (December 2026): photos and vertical text
 
 No new model files; the same reader and detector as v0.2.0.

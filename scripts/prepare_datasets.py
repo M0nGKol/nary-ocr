@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from leak_filter import LeakIndex  # noqa: E402
 from nary.text import clusters, normalize  # noqa: E402
-from nary.vocab import default_fallback  # noqa: E402
+from nary.vocab import allowed_chars, default_fallback  # noqa: E402,F401
 
 HEIGHT, MAX_WIDTH, SHARD_LINES, VAL_CAP, PAD = 48, 1600, 10_000, 20_000, 0.1
 PUSH_REPO = "Nary-ocr/nary-train-shards"
@@ -446,6 +446,13 @@ SOURCES = {
     # train with data.leaders: collapse
     "nary_leaders": Source("Nary-ocr/nary-leaders", "print", _rendered_chunks("Nary-ocr/nary-leaders"), nary_synth_lines,
                            read=lambda ch, cols: read_tar(ch), cap_copies=20),
+    # Retrain D (v0.3): fill-in lines rendered again after the OdorMeanChey fix (its "." and ":" drew
+    # nothing, so dots were in the label and not in the picture), and maths / sign lines with the 175
+    # new units (render.py --mix worksheet=6,symbols=4); both need vocab/vocab_d.json
+    "nary_leaders2": Source("Nary-ocr/nary-leaders2", "print", _rendered_chunks("Nary-ocr/nary-leaders2"), nary_synth_lines,
+                            read=lambda ch, cols: read_tar(ch), cap_copies=20),
+    "nary_math": Source("Nary-ocr/nary-math", "print", _rendered_chunks("Nary-ocr/nary-math"), nary_synth_lines,
+                        read=lambda ch, cols: read_tar(ch), cap_copies=20),
     "khmersynthetic1m": Source("SoyVitou/KhmerSynthetic1M", "print", _pq("SoyVitou/KhmerSynthetic1M", r"data/train-.*\.parquet"),
                                line_rows("label", id_fn=lambda r, m: str(r["id"]),
                                          split_fn=lambda m, r: "val" if stable_val(str(r["id"]), 2) else "train")),
@@ -490,7 +497,7 @@ EXCLUDED = {
 }
 
 
-SYNTHETIC = ("chanrith", "nary_synth", "nary_leaders", "khmersynthetic1m", "newspaper", "kimkosal", "lazygreed", "sokheng",
+SYNTHETIC = ("chanrith", "nary_synth", "nary_leaders", "nary_leaders2", "nary_math", "khmersynthetic1m", "newspaper", "kimkosal", "lazygreed", "sokheng",
              "soyvitou_printed")
 for _k in SYNTHETIC:
     SOURCES[_k].text_leak = False
@@ -534,7 +541,7 @@ W: dict = {}
 def init_worker(leak: list[str], ctx: dict) -> None:
     W["drop_samples"] = ctx.pop("drop_samples", False)
     W["leak"] = LeakIndex(leak)
-    W["allowed"] = set(default_fallback())
+    W["allowed"] = allowed_chars()           # fallback set + Retrain D units (vocab/vocab_d.json)
     W["ctx"] = {"splits": load_splits(), "textbook_val": set(_read_ids("textbook_val")), **ctx}
 
 
@@ -683,18 +690,21 @@ def write_report(odir: Path, name: str, st: dict, seconds: float) -> None:
     (odir / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
 
-def run(name: str, out: Path, limit: int | None = None, do_push: bool = False, workers: int | None = None) -> dict:
+def run(name: str, out: Path, limit: int | None = None, do_push: bool = False, workers: int | None = None,
+        restart: bool = False) -> dict:
     src = SOURCES[name]
     odir = out / name
     odir.mkdir(parents=True, exist_ok=True)
     state_path = odir / "state.json"
+    if restart:
+        state_path.unlink(missing_ok=True)
     api = None
     if do_push and src.no_push:
         raise SystemExit(f"--push refused for {name}: {src.no_push}")
     if do_push:
         from huggingface_hub import HfApi, hf_hub_download
         api = HfApi(); ensure_private(api)
-        if not state_path.exists():
+        if not state_path.exists() and not restart:
             try:
                 state_path.write_bytes(Path(hf_hub_download(PUSH_REPO, f"{name}/state.json", repo_type="dataset")).read_bytes())
                 print("resuming from the state on the Hub")
@@ -703,8 +713,12 @@ def run(name: str, out: Path, limit: int | None = None, do_push: bool = False, w
     st = json.loads(state_path.read_text()) if state_path.exists() else {
         "row": 0, "lines_in": 0, "lines_out": {"train": 0, "val": 0}, "dropped": {}, "examples": {},
         "shards": {"train": 0, "val": 0}, "seen": {}, "done": False, "unpushed": []}
+    if st["done"] and not sum(st["lines_out"].values()):
+        print(f"{name}: the saved state is a finished run with no lines (the source was empty then): starting again")
+        st = {"row": 0, "lines_in": 0, "lines_out": {"train": 0, "val": 0}, "dropped": {}, "examples": {},
+              "shards": {"train": 0, "val": 0}, "seen": {}, "done": False, "unpushed": []}
     if st["done"]:
-        print(f"{name}: already done ({st['lines_out']})"); return st
+        print(f"{name}: already done ({st['lines_out']}); --restart to prepare it again"); return st
     global DOWNLOAD_MAX
     if limit:
         DOWNLOAD_MAX = 0
@@ -836,6 +850,7 @@ def main() -> None:
     ap.add_argument("--push", action="store_true", help=f"upload to the private dataset {PUSH_REPO}")
     ap.add_argument("--workers", type=int, default=None, help="processes (0: none, for debugging)")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--restart", action="store_true", help="ignore the saved state (local and on the Hub) and start again")
     a = ap.parse_args()
     if a.list or not a.source:
         for k, s in SOURCES.items():
@@ -843,7 +858,7 @@ def main() -> None:
         return
     if a.source in EXCLUDED:
         raise SystemExit(EXCLUDED[a.source])
-    run(a.source, a.out, a.limit, a.push, a.workers)
+    run(a.source, a.out, a.limit, a.push, a.workers, a.restart)
 
 
 if __name__ == "__main__":

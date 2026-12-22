@@ -3,6 +3,7 @@
 Training sample (one page):
   scale so the long side is U(long_side) px, with up to 10% different x and y scale
   p=0.5 rotate U(-4, 4) degrees; p=0.15 small perspective tilt
+  partly labelled photo pages only: p=rot90 turned 90 degrees either way (vertical sign text)
   -> one perspective warp straight into a crop x crop window (70% of the time centred on a
      random line, so crops are rarely empty), border filled with the page's median grey
   -> photometric: contrast/brightness, gamma, blur, noise, low resolution, JPEG, rarely inverted
@@ -60,11 +61,15 @@ def photometric(img: np.ndarray, rng: random.Random) -> np.ndarray:
     return x
 
 
-def train_matrix(w: int, h: int, polys: list[np.ndarray], crop: int, long_side, rng: random.Random) -> np.ndarray:
+def train_matrix(w: int, h: int, polys: list[np.ndarray], crop: int, long_side, rng: random.Random,
+                 rot90: float = 0.0) -> np.ndarray:
     s = rng.uniform(*long_side) / max(w, h)
     sx, sy = s * rng.uniform(0.95, 1.05), s * rng.uniform(0.95, 1.05)
     M = np.diag([sx, sy, 1.0])
     W, H = w * sx, h * sy
+    if rot90 and rng.random() < rot90:
+        R = cv2.getRotationMatrix2D((W / 2, H / 2), rng.choice((90, -90)), 1.0)
+        M = np.vstack([R, [0, 0, 1]]) @ M
     if rng.random() < 0.5:
         R = cv2.getRotationMatrix2D((W / 2, H / 2), rng.uniform(-4, 4), 1.0)
         M = np.vstack([R, [0, 0, 1]]) @ M
@@ -93,8 +98,8 @@ def warp_polys(polys: list[np.ndarray], M: np.ndarray) -> list[np.ndarray]:
 
 class DetectDataset(Dataset):
     def __init__(self, pages: list[Page], train: bool = True, crop: int = 640, long_side=(768, 1536),
-                 val_long_side: int = 1024, seed: int = 0):
-        self.pages, self.train, self.crop = pages, train, crop
+                 val_long_side: int = 1024, seed: int = 0, rot90: float = 0.0):
+        self.pages, self.train, self.crop, self.rot90 = pages, train, crop, rot90
         self.long_side, self.val_long_side, self.seed = tuple(long_side), val_long_side, seed
         self._epoch = 0
 
@@ -105,7 +110,7 @@ class DetectDataset(Dataset):
         page = self.pages[i]
         img, polys, ignore = read_gray(page, with_ignore=True)
         h, w = img.shape
-        M = train_matrix(w, h, polys, self.crop, self.long_side, rng)
+        M = train_matrix(w, h, polys, self.crop, self.long_side, rng, self.rot90 if page.partial else 0.0)
         fill = int(np.median(img[:: max(1, h // 64), :: max(1, w // 64)]))
         out = cv2.warpPerspective(img, M, (self.crop, self.crop), flags=cv2.INTER_LINEAR,
                                   borderMode=cv2.BORDER_CONSTANT, borderValue=fill)

@@ -184,13 +184,13 @@ examples = sorted(str(p) for p in (HERE / "examples").glob("*.png"))
 
 with gr.Blocks(title="Nary OCR: Khmer page reader") as demo:
     gr.Markdown(
-        "# Nary OCR v0.2.2: Khmer page reader\n"
+        "# Nary OCR v0.2.3: Khmer page reader\n"
         "Upload a photo, scan or PDF of a Khmer document. Nary finds every text line, puts the lines in "
         "reading order and reads them, on a CPU. Boxes show each line's confidence: "
         "**green** very likely right (≥ 0.9), **amber** check it (0.5-0.9), **red** probably wrong; "
         "**blue** came from a PDF's own text layer. Numbers are the reading order.\n\n"
         "Model: [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) "
-        "(1.2M-parameter detector + 8.0M-parameter reader, CC BY-NC 4.0). "
+        "(1.2M-parameter detector + 8.1M-parameter reader, CC BY-NC 4.0). "
         "Code: [github.com/M0nGKol/nary-ocr](https://github.com/M0nGKol/nary-ocr) (MIT).")
     with gr.Tab("Page or PDF"):
         with gr.Row():
@@ -225,8 +225,9 @@ with gr.Blocks(title="Nary OCR: Khmer page reader") as demo:
         line_go.click(read_line, [line_img, line_mod], [line_text, line_conf])
     gr.Markdown(
         "Tip: for photos of signs and streets choose **scene** (or **auto**). "
-        "Limits: sign and street photos are hard for the detector (it finds about 63-79% of their lines); "
-        "tables come out row by row without table structure; maths is not supported. "
+        "Limits: sign and street photos are hard for the detector (it finds about 63-79% of their lines). "
+        "Maths symbols (x², H₂O, ①, ±, ≤, →, Greek letters) are read as Unicode; fractions and other "
+        "formula layout are not. Tables come out row by row without table structure. "
         "Files are processed on this Space's server and are not stored by the app.")
 
 if __name__ == "__main__":

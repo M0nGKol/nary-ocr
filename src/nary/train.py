@@ -39,7 +39,7 @@ from .data.augment import gpu_augment
 from .data.shards import HEIGHT, make_loader
 from .evaluate import cluster_error_rate, standard_cer
 from .model.nary import NaryOCR, output_stride
-from .vocab import BLANK, BOS, EOS, PAD, Vocab
+from .vocab import BLANK, BOS, EOS, EXTRA_UNITS, PAD, SPECIALS, Vocab
 
 
 def decoder_tensors(targets: list[list[int]], max_len: int, device) -> tuple[torch.Tensor, torch.Tensor]:
@@ -350,11 +350,57 @@ def resume_path(cfg, ckpt_dir: Path) -> str | None:
     return None
 
 
-def load_weights(model: NaryOCR, source: str | None, decoder_from: str | None = None) -> None:
+NEW_UNIT_BIAS = -2.0     # a new unit starts this much below the unit it copies, so old reads stay
+
+
+def grow_vocab_rows(state: dict, model: NaryOCR, vocab: Vocab, extra: dict[str, str] = EXTRA_UNITS) -> list[str]:
+    """Fit a checkpoint made with a smaller vocabulary (the first n units of `vocab`) to `model`.
+    Every tensor with one row per unit (CTC head residual and bias, decoder embedding and output
+    bias) and the CTC head's part embeddings get their new rows copied from the unit (or part) that
+    `extra` names as most similar; biases start NEW_UNIT_BIAS lower. Returns the keys it changed."""
+    from .model.heads import unit_parts
+    target, changed = model.state_dict(), []
+    names = None
+    for key, t in list(state.items()):
+        m = target.get(key)
+        if m is None or m.shape == t.shape:
+            continue
+        if m.dim() != t.dim() or m.shape[1:] != t.shape[1:] or m.shape[0] < t.shape[0]:
+            raise ValueError(f"{key}: checkpoint {tuple(t.shape)} does not fit model {tuple(m.shape)}")
+        new = m.clone()
+        new[: t.shape[0]] = t
+        if key.endswith("parts"):                       # compositional CTC head: one row per part
+            if names is None:
+                names, _ = unit_parts(vocab.units, len(SPECIALS))
+                index = {n: i for i, n in enumerate(names)}
+            for i in range(t.shape[0], m.shape[0]):
+                sim = extra.get(names[i])
+                if sim is not None and index.get(sim, m.shape[0]) < t.shape[0]:
+                    new[i] = t[index[sim]]
+        else:                                           # one row per unit
+            for i in range(t.shape[0], m.shape[0]):
+                sim = vocab.index.get(extra.get(vocab.units[i], ""), -1)
+                if 0 <= sim < t.shape[0]:
+                    new[i] = t[sim] + (NEW_UNIT_BIAS if t.dim() == 1 else 0.0)
+                elif t.dim() == 1:
+                    new[i] = t.min()
+        state[key] = new
+        changed.append(key)
+    return changed
+
+
+def load_weights(model: NaryOCR, source: str | None, decoder_from: str | None = None,
+                 vocab: Vocab | None = None) -> None:
     """init_from: a .ckpt path or "repo_id[:file]" on the Hub (EMA weights when present);
-    init_decoder_from: a decoder language-model checkpoint, loaded into model.decoder only."""
+    init_decoder_from: a decoder language-model checkpoint, loaded into model.decoder only.
+    A checkpoint with fewer units than `vocab` (Retrain D) is grown with grow_vocab_rows."""
     if source:
-        missing, unexpected = model.load_state_dict(ckpt.model_state(ckpt.read(source)), strict=False)
+        state = ckpt.model_state(ckpt.read(source))
+        if vocab is not None:
+            grown = grow_vocab_rows(state, model, vocab)
+            if grown:
+                print(f"[nary.train] init_from {source}: grew {len(grown)} tensors to {len(vocab)} units: {grown}")
+        missing, unexpected = model.load_state_dict(state, strict=False)
         print(f"[nary.train] init_from {source}: {len(missing)} missing, {len(unexpected)} unexpected keys")
     if decoder_from and model.decoder is not None:
         ck = ckpt.read(decoder_from)
@@ -398,7 +444,7 @@ def main(cfg: DictConfig) -> None:
     ckpt_dir = Path(cfg.checkpoint.dir) / run_id(cfg)
     resume = resume_path(cfg, ckpt_dir)
     if not resume and (cfg.get("init_from") or cfg.get("init_decoder_from")):
-        load_weights(module.model, cfg.get("init_from"), cfg.get("init_decoder_from"))
+        load_weights(module.model, cfg.get("init_from"), cfg.get("init_decoder_from"), vocab)
     if cfg.checkpoint.get("hub_repo"):
         ensure_private_model_repo(cfg.checkpoint.hub_repo)
     saver = HubCheckpoint(hub_repo=cfg.checkpoint.get("hub_repo"), hub_path=f"{run_id(cfg)}/last.ckpt", dirpath=ckpt_dir,

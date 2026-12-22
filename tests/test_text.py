@@ -71,3 +71,8 @@ def test_collapse_leaders():
     assert collapse_leaders("A__________B") == "A…B"
     assert collapse_leaders("ក ... ខ") == "ក ... ខ" and collapse_leaders("១.៥ គ.ម") == "១.៥ គ.ម"
     assert collapse_leaders("……………… ៖ ____") == "… ៖ …" and collapse_leaders("___") == "___"
+
+
+def test_lookalikes_merge_but_superscripts_stay():
+    from nary.text import normalize
+    assert normalize("x² − 5 µm ∆t ✔ ✘ a⋅b") == "x² - 5 μm Δt ✓ ✗ a·b"

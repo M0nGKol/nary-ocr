@@ -9,6 +9,11 @@ CLUSTER_RE = re.compile(f"{BASE}{TAIL}*|.", re.S)
 KHMER_RE = re.compile("[ក-៿᧠-᧿]")
 
 INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u00ad\ufeff"))
+# Look-alike characters written one way (Retrain D): micro sign -> Greek mu, dot operator -> middle
+# dot, increment -> Delta, heavy check / ballot x -> check / x, maths minus -> hyphen-minus (the
+# vocabulary has only "-"). NFC already turns the ohm sign into Omega. Never NFKC: it turns ² into 2.
+LOOKALIKE = str.maketrans({"\u00b5": "\u03bc", "\u22c5": "\u00b7", "\u2206": "\u0394", "\u2714": "\u2713",
+                           "\u2718": "\u2717", "\u2212": "-"})
 
 # Order inside a cluster, after SIL's khnormal (Copyright (c) 2021-2024 SIL Global, MIT license;
 # https://github.com/sillsdev/khmer-character-specification/blob/master/python/scripts/khnormal):
@@ -46,9 +51,9 @@ def clusters(text: str) -> list[str]:
 
 
 def normalize(text: str) -> str:
-    """NFC, drop invisible characters, one fixed order inside every Khmer cluster, join split
-    vowels, collapse whitespace."""
-    text = unicodedata.normalize("NFC", text).translate(INVISIBLE)
+    """NFC, drop invisible characters, merge look-alikes (LOOKALIKE), one fixed order inside every
+    Khmer cluster, join split vowels, collapse whitespace."""
+    text = unicodedata.normalize("NFC", text).translate(INVISIBLE).translate(LOOKALIKE)
     text = CLUSTER_RE.sub(_order, text)
     return re.sub(r"\s+", " ", text).strip()
 

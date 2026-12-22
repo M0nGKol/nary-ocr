@@ -40,6 +40,10 @@ Output: data/pages/<name>.jsonl, one page per line (format in nary.pages), image
                  Breakdowns: --by columns effect style word_boxes.
   khmerst_dev    KrorngAI/KhmerST validation photos (MIT, splits/khmerst_val.txt): shop signs and
                  street photos, partly labelled ("partial"), no reading order.
+  wild_khmer_dev vichetkao/wild_khmer validation photos (CC BY-NC 4.0, used with the author's
+                 permission; splits/wild_khmer_val.txt, 450 of its train photos, never trained on
+                 by the reader, and by the detector from v0.2.3 on): EXIF-rotated, long side at most
+                 2048, axis-aligned boxes, partly labelled, no reading order. Second photo dev set.
 Images stay on this machine (data/pages_src/<set>/). KhmerEduDoc's terms require it; the others are
 just large.
 
@@ -457,6 +461,70 @@ def khmerst(out_root: Path | None = None) -> list[dict]:
     return pages
 
 
+WILD_KHMER = "vichetkao/wild_khmer"
+WILD_KHMER_REV = "ebc43cd1c4d56fb2d91432e9e4a5ce8507334020"
+
+
+def wild_khmer_page(row: dict, pid: str, folder: Path, long_side: int = 2048) -> dict | None:
+    from PIL import ImageOps
+    raw = Image.open(io.BytesIO(row["image"]["bytes"]))
+    stored = raw.size                               # boxes: 0-1000 of the stored size,
+    photo = ImageOps.exif_transpose(raw)            # placed on the EXIF-rotated photo
+    photo = photo.convert("RGB") if photo.mode != "RGB" else photo
+    try:
+        regions = json.loads(row["text"])["regions"]
+    except (TypeError, ValueError, KeyError):
+        return None
+    s = min(1.0, long_side / max(photo.size))
+    if s < 1.0:
+        photo = photo.resize((max(1, round(photo.width * s)), max(1, round(photo.height * s))), Image.LANCZOS)
+    lines = []
+    for i, r in enumerate(regions):
+        top, left, bottom, right = r["bbox_2d"]
+        x0, y0 = left * stored[0] / 1000 * s, top * stored[1] / 1000 * s
+        x1, y1 = right * stored[0] / 1000 * s, bottom * stored[1] / 1000 * s
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        text = re.sub(r"\s+", " ", (r.get("label") or "").translate(_INVISIBLE)).strip()
+        lines.append({"polygon": [[round(x0, 1), round(y0, 1)], [round(x1, 1), round(y0, 1)],
+                                  [round(x1, 1), round(y1, 1)], [round(x0, 1), round(y1, 1)]],
+                      "text": text, "order": i, "ignore": text in ("", "###")})
+    if not any(not x["ignore"] for x in lines):
+        return None
+    key = f"wild_khmer-{pid}"
+    path = folder / f"{key}.jpg"
+    photo.save(path, quality=95)
+    return {"key": key, "image": rel(path), "set": "wild_khmer_dev", "width": photo.width, "height": photo.height,
+            "partial": True, "ordered": False, "modality": "scene", "lines": lines}
+
+
+def wild_khmer(parquet: Path | None = None, out_root: Path | None = None) -> list[dict]:
+    """wild_khmer validation photos from its train file (8.3 GB; give --wild-parquet if it is already
+    downloaded, e.g. by scripts/prepare_detect.py wild_khmer)."""
+    import pyarrow.parquet as pq
+    from huggingface_hub import hf_hub_download
+    want = set((ROOT / "splits" / "wild_khmer_val.txt").read_text(encoding="utf-8").split())
+    if parquet is None:
+        parquet = Path(hf_hub_download(WILD_KHMER, "data/wild_khmer_train.parquet", repo_type="dataset",
+                                       revision=WILD_KHMER_REV))
+    folder = (out_root or ROOT / "data" / "pages_src" / "wild_khmer") / "images"
+    folder.mkdir(parents=True, exist_ok=True)
+    pf = pq.ParquetFile(parquet)
+    pages, n = [], 0
+    for g in range(pf.num_row_groups):
+        size = pf.metadata.row_group(g).num_rows
+        ids = [f"train-{n + i:05d}" for i in range(size)]
+        if want.intersection(ids):
+            for pid, row in zip(ids, pf.read_row_group(g, columns=["image", "text"]).to_pylist()):
+                if pid in want:
+                    page = wild_khmer_page(row, pid, folder)
+                    if page:
+                        pages.append(page)
+        n += size
+        print(f"  wild_khmer: row group {g + 1}/{pf.num_row_groups}, {len(pages)} photos", flush=True)
+    return pages
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rendered", type=Path, help="a render_pages.py output folder (labels.jsonl + images/)")
@@ -466,9 +534,13 @@ def main() -> None:
     ap.add_argument("--dev-pages", type=int, default=DEV_PAGES)
     ap.add_argument("--newspaper", action="store_true", help="jonny122 newspaper validation pages (about 4 GB read)")
     ap.add_argument("--khmerst", action="store_true", help="KhmerST validation photos (about 17 GB downloaded, one file at a time)")
+    ap.add_argument("--wild-khmer", action="store_true", help="wild_khmer validation photos (8.3 GB file)")
+    ap.add_argument("--wild-parquet", type=Path, help="an already downloaded data/wild_khmer_train.parquet")
     a = ap.parse_args()
-    if not (a.rendered or a.khob or a.khmeredudoc or a.newspaper or a.khmerst):
-        ap.error("give --rendered, --khob, --khmeredudoc, --newspaper and/or --khmerst")
+    if not (a.rendered or a.khob or a.khmeredudoc or a.newspaper or a.khmerst or a.wild_khmer):
+        ap.error("give --rendered, --khob, --khmeredudoc, --newspaper, --khmerst and/or --wild-khmer")
+    if a.wild_khmer:
+        write("wild_khmer_dev", wild_khmer(a.wild_parquet))
     if a.newspaper:
         write("newspaper_dev", newspaper())
     if a.khmerst:
