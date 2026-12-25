@@ -3,6 +3,8 @@
     # khmer-renderer pages (labels v2) -> grey JPEG pages + layout.jsonl
     python scripts/layout_data.py rendered --src ../khmer-renderer/data/pages/layout_train --out data/layout/rendered/train
     python scripts/layout_data.py rendered --src ../khmer-renderer/data/pages/layout_val --out data/layout/rendered/val
+    # the same validation pages as phone photos (a second, harder validation set)
+    python scripts/layout_data.py photos --src data/layout/rendered/val --out data/layout/rendered/val_photo --preview 12
     # the rendered sets -> tar shards (train-000.tar, val-000.tar), upload, and back on Colab
     python scripts/layout_data.py pack --src data/layout/rendered --out data/layout_tars
     hf upload Nary-ocr/nary-layout data/layout_tars . --repo-type dataset --private
@@ -206,6 +208,47 @@ def labelme(src: Path, out: Path, long_side: int = 1024) -> dict:
     return report
 
 
+def photos(src: Path, out: Path, long_side: int = 1024, preview: int = 0, seed: int = 7) -> dict:
+    """A converted folder's pages as phone photos (nary.layoutdet.photo), fixed by the seed: a validation
+    set that shows how the detector copes with photos. Text lines are not carried over."""
+    import random
+
+    from nary.layout import LABELS as names
+    from nary.layoutdet.photo import photo
+    from nary.layoutdet.targets import page_boxes
+    ids_of = {k: i for i, k in enumerate(names)}
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    with open(src / "layout.jsonl", encoding="utf-8") as fh:
+        rows = [json.loads(s) for s in fh if s.strip()]
+    labels, n = Counter(), 0
+    with open(out / "layout.jsonl", "w", encoding="utf-8") as f:
+        for k, row in enumerate(rows):
+            if row.get("style") == "photo":
+                continue
+            img = cv2.imread(str(src / row["image"]), cv2.IMREAD_GRAYSCALE)
+            boxes, ids = page_boxes(row["regions"] + row.get("items", []), ids_of)
+            img, boxes, ids = photo(img, boxes, ids, long_side, random.Random(f"{seed}-{k}"))
+            regions = [{"id": j, "label": names[i], "polygon": [[round(float(a), 1), round(float(b), 1)] for a, b in
+                                                                ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]}
+                       for j, ((x0, y0, x1, y1), i) in enumerate(zip(boxes, ids))]
+            key = f"photo-{row['key']}"
+            cv2.imwrite(str(out / f"images/{key}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            f.write(json.dumps({"key": key, "image": f"images/{key}.jpg", "width": img.shape[1], "height": img.shape[0],
+                                "set": f"rendered_{out.name}", "source": "rendered", "layout": row.get("layout"),
+                                "style": "photo", "regions": regions}, ensure_ascii=False) + "\n")
+            labels.update(r["label"] for r in regions)
+            n += 1
+            if n <= preview:
+                from nary.layoutdet.infer import draw
+                (out / "previews").mkdir(exist_ok=True)
+                cv2.imwrite(str(out / "previews" / f"{key}.jpg"), draw(img, [
+                    {"label": r["label"], "box": [*r["polygon"][0], *r["polygon"][2]]} for r in regions]))
+    report = {"pages": n, "regions": dict(labels.most_common()), "src": str(src), "seed": seed}
+    (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(f"{src} -> {out}: {n} photo pages; regions {dict(labels.most_common())}")
+    return report
+
+
 def pack(src: Path, out: Path, pages_per_tar: int = 2000) -> None:
     """Every folder under src (data/layout/rendered: train, val) with a layout.jsonl -> <name>-<split>-NNN.tar (paths kept relative to src)."""
     out.mkdir(parents=True, exist_ok=True)
@@ -248,6 +291,11 @@ def main() -> None:
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--long-side", type=int, default=1024)
     r.add_argument("--preview", type=int, default=0)
+    ph = sub.add_parser("photos", help="a converted folder -> the same pages as phone photos (a fixed validation set)")
+    ph.add_argument("--src", type=Path, required=True)
+    ph.add_argument("--out", type=Path, required=True)
+    ph.add_argument("--long-side", type=int, default=1024)
+    ph.add_argument("--preview", type=int, default=0)
     lm = sub.add_parser("labelme", help="hand-labelled real pages (labelme JSON) -> layout.jsonl")
     lm.add_argument("--src", type=Path, required=True)
     lm.add_argument("--out", type=Path, required=True)
@@ -264,6 +312,8 @@ def main() -> None:
     a = ap.parse_args()
     if a.cmd == "rendered":
         rendered(a.src, a.out, a.long_side, a.preview)
+    elif a.cmd == "photos":
+        photos(a.src, a.out, a.long_side, a.preview)
     elif a.cmd == "labelme":
         labelme(a.src, a.out, a.long_side)
     elif a.cmd == "fix-receipts":

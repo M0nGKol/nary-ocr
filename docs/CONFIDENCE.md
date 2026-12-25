@@ -81,3 +81,21 @@ calibrated on its own: dev_rendered 0.029 (0.031), newspaper_dev 0.057 (0.062), 
   (48 px high) 0–256: 2.05%, 256–512: 1.32%, 512–768: 2.78%, 768–1024: 1.55%, 1024–1280: 1.30%; and
   dense lines (>= 0.6 characters per CTC frame) are read better (1.67%) than sparse ones. No splitting
   for now; check again on real scans when line-level truth exists for them.
+
+## Inside a line (v0.3.0b3)
+
+`read_scored()` also returns `clusters`: `[[cluster, confidence], ...]`, one entry per Khmer cluster or other
+character, joined = the line's text. The confidence is the top probability of the cluster's best CTC frame (the
+lowest one when a cluster was spelled out in several units). It needs no calibration. 81,000 clusters of the
+dev pages (dev_rendered, newspaper_dev, khmerst_dev), aligned to the truth, check half (40,701 clusters, 97.6%
+right): ECE 0.0007, AUROC 0.980. By set: dev_rendered ECE 0.001, newspaper_dev 0.003, khmerst_dev 0.020.
+
+| Marked when under | Clusters marked | Of those, wrong | Wrong ones found |
+|---|---|---|---|
+| 0.5 | 1.4% | 64% | 37% |
+| **0.7 (`nary.infer.UNSURE`)** | 2.7% | 54% | 60% |
+| 0.9 | 5.4% | 38% | 84% |
+
+`PageReader` keeps only the marked spans, as `unsure` on each line: `[[start, end, confidence], ...]`, character
+offsets into `text`. Limit: a character the reader left out cannot be marked; the line's own `confidence` is
+the hint for that.

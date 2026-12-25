@@ -2,7 +2,9 @@
 
 A page (nary.layout format) is read grey, resized so its long side is a random length in
 `long_side` (training) or `val_long_side`, and padded with white to a multiple of 32. Training
-pages also get light photometric changes (contrast, brightness, blur or noise). A batch is padded
+pages also get light photometric changes (contrast, brightness, blur or noise), or become a phone
+photo or a turned scan (nary.layoutdet.photo) for a share of the samples (`photo` per source, `scan`);
+pages the renderer already made as photos keep the light changes only. A batch is padded
 to its largest page; targets come from nary.layoutdet.targets.
 """
 from __future__ import annotations
@@ -15,9 +17,12 @@ import numpy as np
 import torch
 
 from ..layout import LABELS, load_layout
+from .photo import photo, scan
 from .targets import make_targets, page_boxes
 
 LABEL_ID = {k: i for i, k in enumerate(LABELS)}
+# DocLayNet has one label for photos, logos, charts and diagrams; in Nary's guide only photos are "picture"
+TWINS = {"doclaynet": {LABEL_ID["picture"]: LABEL_ID["figure"]}}
 
 
 def load_pages(path: str | Path, source: str) -> list[dict]:
@@ -45,7 +50,8 @@ def _photometric(img: np.ndarray, rng: random.Random) -> np.ndarray:
 
 class LayoutDataset(torch.utils.data.Dataset):
     def __init__(self, pages: list[dict], train: bool, long_side=(768, 1152), val_long_side: int = 1024,
-                 seed: int = 0):
+                 seed: int = 0, photo_share: dict | None = None, scan_share: float = 0.0):
+        self.photo_share, self.scan_share, self.calls = dict(photo_share or {}), scan_share, 0
         self.pages, self.train, self.long_side, self.val_long_side, self.seed = pages, train, long_side, val_long_side, seed
 
     def __len__(self):
@@ -53,23 +59,35 @@ class LayoutDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, i):
         page = self.pages[i]
-        rng = random.Random(hash((self.seed, i, torch.initial_seed() if self.train else 0)))
+        # `calls` counts this worker's samples: without it a page drawn again looked the same again
+        self.calls += 1
+        rng = random.Random(hash((self.seed, i, torch.initial_seed(), self.calls) if self.train else (self.seed, i)))
         img = cv2.imread(page["image"], cv2.IMREAD_GRAYSCALE)
         if img is None:
             raise FileNotFoundError(page["image"])
         L = rng.randint(*self.long_side) if self.train else self.val_long_side
+        kind = rng.random() if self.train and page.get("style") != "photo" else float("inf")
+        p_photo = self.photo_share.get(page["source"], 0.0)
+        regions = page["regions"] + page.get("items", [])
+        if kind < p_photo + self.scan_share:
+            boxes, ids = page_boxes(regions, LABEL_ID, 1.0)
+            img, boxes, ids = (photo if kind < p_photo else scan)(img, boxes, ids, L, rng)
+            return self._sample(page, img, boxes, ids, 1.0)
         s = L / max(img.shape)
         img = cv2.resize(img, (max(1, round(img.shape[1] * s)), max(1, round(img.shape[0] * s))),
                          interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
         if self.train:
             img = _photometric(img, rng)
+        boxes, ids = page_boxes(regions, LABEL_ID, s)
+        return self._sample(page, img, boxes, ids, s)
+
+    def _sample(self, page: dict, img: np.ndarray, boxes: np.ndarray, ids: np.ndarray, s: float) -> dict:
         H, W = _pad32(img.shape[0]), _pad32(img.shape[1])
         canvas = np.full((H, W), 255, np.uint8)
         canvas[: img.shape[0], : img.shape[1]] = img
-        boxes, ids = page_boxes(page["regions"] + page.get("items", []), LABEL_ID, s)
         out = {"image": canvas, "boxes": boxes, "ids": ids, "key": page["key"], "scale": s}
         if self.train:
-            out.update(make_targets(boxes, ids, H, W, len(LABELS)))
+            out.update(make_targets(boxes, ids, H, W, len(LABELS), TWINS.get(page["source"])))
         return out
 
 

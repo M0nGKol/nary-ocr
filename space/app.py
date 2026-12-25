@@ -27,8 +27,10 @@ try:  # ZeroGPU hardware refuses to start without one @spaces.GPU function; this
 except ImportError:  # CPU Basic hardware or a local run
     pass
 
-from nary.page import PDF_DPI, PageReader, parse_pages
+from nary import __version__
+from nary.page import PDF_DPI, PageReader, parse_pages, straighten
 
+import corrections
 import viewer
 
 LINE_ROTATE = 1.2        # a crop this much taller than wide is also read turned 90 degrees
@@ -129,7 +131,8 @@ def read_document(file, modality: str, red_choice: str, layout: bool, text_layer
             raise gr.Error(f"Could not open this file as an image or PDF ({e}).") from e
         pages = [reader.read(Image.fromarray(rgb), modality, red=red, layout=layout)]   # PIL: RGB order is explicit
         images = [rgb]
-    return viewer.build(pages, images, Path(path).name, layout)
+    html = viewer.build(pages, images, Path(path).name, layout)
+    return (html, *offer(page_items(pages, images, modality))) if corrections.ENABLED else html
 
 
 @shown_errors
@@ -154,9 +157,83 @@ def read_lines(files, kind: str):
         w.writerow(["file", "text", "confidence", "read_as", "rotation"])
         for n, r in zip(names, results):
             w.writerow([n, r["text"], f"{r['confidence']:.3f}", r.get("modality", kind), r.get("rotation", 0)])
-    return viewer.line_cards(results, crops, names, kind), gr.update(value=str(out), visible=True)
+    cards, table = viewer.line_cards(results, crops, names, kind), gr.update(value=str(out), visible=True)
+    if not corrections.ENABLED:
+        return cards, table
+    return (cards, table, *offer([item(g, r["text"], r["confidence"], r.get("modality", kind), r.get("rotation", 0), f"line {i}")
+                                  for i, (g, r) in enumerate(zip(grays, results), 1)]))
 
 
+# --- "Wrong text? Send the right one" (off until the Space has CORRECTIONS_REPO and CORRECTIONS_TOKEN) ---
+
+def item(gray: np.ndarray, text: str, confidence: float, modality: str, rotation: int, where: str) -> dict:
+    return {"jpeg": corrections.encode(gray), "text": text, "confidence": confidence, "modality": modality,
+            "rotation": rotation, "where": where, "version": __version__}
+
+
+def page_items(pages: list, images: list[np.ndarray], modality: str) -> list[dict]:
+    out = []
+    for n, (p, rgb) in enumerate(zip(pages, images), 1):
+        if p.source != "ocr":
+            continue                      # a PDF's own text layer is not something Nary read
+        gray = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2GRAY)
+        for ln in p.ordered():
+            crop = straighten(gray, ln["polygon"])
+            if crop is not None:
+                where = f"page {p.page_number or n}, line {ln['order'] + 1}" if len(pages) > 1 else f"line {ln['order'] + 1}"
+                out.append(item(crop, ln["text"], ln["confidence"], modality, 0, where))
+    return out
+
+
+def offer(items: list[dict]) -> tuple:
+    """Updates for one correction panel: the lines kept for this visit, the list (least sure first), the panel."""
+    order = sorted(range(len(items)), key=lambda i: items[i]["confidence"])
+    choices = [(f"{items[i]['where']} ({items[i]['confidence']:.2f}): {items[i]['text'][:60]}", i) for i in order]
+    return items, gr.update(choices=choices, value=order[0] if order else None), gr.update(visible=bool(items))
+
+
+def show_line(items: list[dict], i):
+    if not items or i is None:
+        return None, "", ""
+    x = items[int(i)]
+    return cv2.imdecode(np.frombuffer(x["jpeg"], np.uint8), cv2.IMREAD_GRAYSCALE), x["text"], ""
+
+
+def send_correction(items: list[dict], i, text: str, consent: bool) -> str:
+    if not items or i is None:
+        return "Read something first, then pick a line."
+    try:
+        n = corrections.send(items[int(i)], text, consent)
+    except corrections.Refused as e:
+        return str(e)
+    except Exception as e:  # the Hub is down, the token expired, ...
+        traceback.print_exc()
+        return f"Not sent: the storage did not answer ({type(e).__name__}). Please try again later."
+    return f"Thank you, stored as `{n}`. Keep this code: with it you can ask for the line to be removed."
+
+
+def correction_panel() -> list:
+    """The panel's components as click outputs [state, list, panel]; [] when corrections are off."""
+    if not corrections.ENABLED:
+        return []
+    kept = gr.State([], time_to_live=3600)
+    with gr.Accordion("Wrong text? Send the right one", open=False, visible=False) as panel:
+        gr.Markdown("<small>Pick a line, fix its text, send it. Only this line's picture, the two texts, the confidence, the kind "
+                    "of text and the date are stored, in a private dataset: never your page, its file name or who you are. "
+                    "Do not send names, ID numbers or anything private.</small>")
+        pick = gr.Dropdown(choices=[], label="Line (least sure first)", interactive=True)
+        with gr.Row():
+            crop = gr.Image(label="This line", interactive=False, height=120, buttons=[])
+            text = gr.Textbox(label="The right text", lines=2, max_length=corrections.MAX_CHARS)
+        ok = gr.Checkbox(value=False, label=corrections.CONSENT)
+        send = gr.Button("Send this correction", size="sm")
+        said = gr.Markdown("")
+        gr.on([pick.change, kept.change], show_line, [kept, pick], [crop, text, said])
+        send.click(send_correction, [kept, pick, text, ok], [said])
+    return [kept, pick, panel]
+
+
+UNLESS = ", unless you send a correction yourself" if corrections.ENABLED else ""
 examples = sorted(str(p) for p in (HERE / "examples").glob("*.png"))
 line_examples = sorted(str(p) for p in (HERE / "examples" / "lines").glob("*.png"))
 
@@ -193,11 +270,12 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
                         tl = gr.Checkbox(value=True, label="Use a PDF's text layer when it has Khmer")
                         pages = gr.Textbox(value="1-5", label="PDF pages", info=f"For example 1-3,5 (at most {MAX_PAGES})")
                     go = gr.Button("Read document", variant="primary")
-                    gr.Markdown("<small>Files are read on this Space's server and not stored. The layout model is new and "
+                    gr.Markdown(f"<small>Files are read on this Space's server and not stored{UNLESS}. The layout model is new and "
                                 "not yet scored on real Khmer pages: expect mistakes on photos and receipts.</small>")
                 with gr.Column(scale=4, min_width=360):
                     view = gr.HTML(viewer.EMPTY)
-            go.click(read_document, [file, mod, red, lay, tl, pages], [view])
+                    fix = correction_panel()
+            go.click(read_document, [file, mod, red, lay, tl, pages], [view, *fix])
         with gr.Tab("Single line"):
             gr.Markdown("One line of text per image, as `nary *.png --lines`. Tall crops (vertical signs) are also tried turned 90° each way.")
             with gr.Row(equal_height=False):
@@ -211,7 +289,8 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
                     lines_out = gr.HTML('<div style="padding:24px;opacity:.7">Your lines show here, one card each, with the text, '
                                         'its confidence and how it was read.</div>')
                     csv_out = gr.File(label="All lines as CSV", visible=False)
-            go2.click(read_lines, [crops, kind], [lines_out, csv_out])
+                    fix2 = correction_panel()
+            go2.click(read_lines, [crops, kind], [lines_out, csv_out, *fix2])
     gr.Markdown("<small>Model: [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (line detector, "
                 "reader and layout detector, CC BY-NC 4.0). Code: [github.com/M0nGKol/nary-ocr](https://github.com/M0nGKol/nary-ocr) (MIT). "
                 "Limits: sign photos are hard for the line detector; formulas are read as Unicode symbols, not LaTeX (v0.3.1); "

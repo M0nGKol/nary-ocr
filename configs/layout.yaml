@@ -19,12 +19,18 @@ model:
   size: small             # small (2.5M parameters) or tiny (0.4M)
 
 data:
-  sources:                # nary.layout page files; weight = share of training samples
+  sources:                # nary.layout page files; weight = share of training samples (0: validation only);
+                          # skip_layouts: [form] leaves those rendered page kinds out of training
     - {name: doclaynet, train: layout/doclaynet/train/layout.jsonl,
        val: layout/doclaynet/validation/layout.jsonl, weight: 0.3}
     - {name: rendered, train: layout/rendered/train/layout.jsonl,
        val: layout/rendered/val/layout.jsonl, weight: 0.7}
   long_side: [768, 1152]  # training page long side (random)
+  photo:                  # share of a source's training samples turned into phone photos (nary.layoutdet.photo)
+    rendered: 0.35
+    rendered2: 0.35
+    doclaynet: 0.15
+  scan: 0.15              # ... and into slightly turned scans (every source)
   batch_size: 16
   workers: 8
   val_pages_per_source: 400

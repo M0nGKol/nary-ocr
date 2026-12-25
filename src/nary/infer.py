@@ -17,6 +17,11 @@ come from the CTC frames (mean and lowest top probability of the character frame
 probability of all frames) and the line's length; scripts/calibrate.py fits a small logistic model
 on dev lines and stores it in the model folder's nary.json ("calibration"). Without it the
 confidence is the mean top probability of the character frames, which is not calibrated.
+
+Inside a line, every Khmer cluster (or other character) gets its own confidence: the top probability
+of its CTC frames. That number is already honest on the dev pages (40,701 clusters: mean gap to the
+real accuracy 0.07 points in 100), so it is used as it is. It points at the doubtful spots of a line;
+it cannot show a character that is missing.
 """
 from __future__ import annotations
 
@@ -96,8 +101,10 @@ class Reader:
         out = []
         for row, q, k in zip(ids, top, lengths):
             nb = row[:k] != BLANK
+            sc = scores(q[:k], nb)
+            sc["clusters"] = cluster_scores(unit_scores(row[:k], q[:k], self.vocab.units))
             out.append((self.vocab.ctc_decode(row[:k].tolist()), float(nb.mean()) if k else 0.0,
-                        float(q[:k][nb].mean()) if nb.any() else 0.0, scores(q[:k], nb)))
+                        float(q[:k][nb].mean()) if nb.any() else 0.0, sc))
         return out
 
     def _batched(self, lines: list, modality: str, batch: int) -> list[tuple]:
@@ -117,7 +124,8 @@ class Reader:
         return [r["text"] for r in self.read_scored(images, modality, batch)]
 
     def read_scored(self, images, modality: str = "print", batch: int = 32, rotate: float | None = None) -> list[dict]:
-        """Per line {"text", "confidence", "scores", "reread", "modality", "rotation", "tries"}; tries:
+        """Per line {"text", "confidence", "clusters", "scores", "reread", "modality", "rotation", "tries"};
+        clusters: [[text, confidence], ...], which joined give the line's text; tries:
         every read made of the line ({"modality", "rotation", "text", "confidence"}), the kept one included.
         reread: the 2x-wide read was kept. modality="auto": every line is read as print and as scene,
         and the more confident read is kept (twice the reading time). rotate=R: a crop more than R
@@ -164,7 +172,8 @@ class Reader:
         out = []
         for r, again in zip(best, reread):
             sc = {"mean": r[2], "dense": r[1], "chars": len(r[0]), **(r[3] if len(r) > 3 else {})}
-            out.append({"text": r[0], "confidence": self.confidence(sc), "scores": sc, "reread": again})
+            parts = [[c, round(p, 4)] for c, p in sc.pop("clusters", [])]
+            out.append({"text": r[0], "confidence": self.confidence(sc), "clusters": parts, "scores": sc, "reread": again})
         return out
 
     def confidence(self, sc: dict) -> float:
@@ -182,6 +191,53 @@ def calibrated(sc: dict, cal: dict) -> float:
     """sigmoid(sum of weight * feature + bias): a logistic model fitted by scripts/calibrate.py."""
     z = cal["bias"] + sum(w * feature(sc, f) for f, w in zip(cal["features"], cal["weights"]))
     return float(1.0 / (1.0 + math.exp(-max(min(z, 50.0), -50.0))))
+
+
+def unit_scores(ids: np.ndarray, top: np.ndarray, units: list[str]) -> list[tuple[str, float]]:
+    """(unit, top probability) of every unit greedy CTC writes: the best frame of its run of equal ids."""
+    out: list[tuple[str, float]] = []
+    prev = -1
+    for i, p in zip(ids.tolist(), top.tolist()):
+        if i != prev and i >= SPECIAL:
+            out.append((units[i], p))
+        elif i == prev and i >= SPECIAL:
+            out[-1] = (out[-1][0], max(out[-1][1], p))
+        prev = i
+    return out
+
+
+SPECIAL = 5       # ids below this are <blank>, <pad>, ... (nary.vocab.SPECIALS)
+
+
+def cluster_scores(units: list[tuple[str, float]]) -> list[list]:
+    """Units (whole clusters or single code points) -> [[cluster, lowest probability of its units]]."""
+    from .text import clusters
+    owner = [i for i, (u, _) in enumerate(units) for _ in u]
+    out, at = [], 0
+    for c in clusters("".join(u for u, _ in units)):
+        out.append([c, min(units[i][1] for i in owner[at:at + len(c)])])
+        at += len(c)
+    return out
+
+
+# Clusters below this are listed as unsure in a page's lines and underlined in the demo. On held-out
+# dev pages 0.7 marks 2.7% of the clusters: 54% of the marked ones are wrong, and 60% of all wrong
+# ones are marked (0.5: 1.4%, 64%, 37%; 0.9: 5.4%, 38%, 84%).
+UNSURE = 0.7
+
+
+def unsure_spans(parts: list, thr: float = UNSURE) -> list[list]:
+    """[[start, end, confidence], ...]: the spans of a line's text (character offsets) worth a second
+    look; neighbours are joined, with the lowest confidence. Spaces never count."""
+    out, at = [], 0
+    for c, p in parts:
+        if p < thr and c.strip():
+            if out and out[-1][1] == at:
+                out[-1] = [out[-1][0], at + len(c), min(out[-1][2], p)]
+            else:
+                out.append([at, at + len(c), p])
+        at += len(c)
+    return out
 
 
 def scores(top: np.ndarray, nb: np.ndarray) -> dict:

@@ -74,6 +74,7 @@ label.sm{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute
 .bt .formula{font-family:"JetBrains Mono",ui-monospace,monospace;background:var(--soft);border-radius:6px;padding:5px 8px;font-size:13px}
 .ph{display:inline-block;font-size:12px;color:var(--muted);border:1px dashed var(--line2);border-radius:6px;padding:2px 8px}
 .lowc{background:var(--lowbg);border-radius:3px;padding:0 2px}.badc{background:var(--badbg);border-radius:3px;padding:0 2px}
+.us{text-decoration:underline wavy var(--mid) 1px;text-underline-offset:4px;text-decoration-skip-ink:none}.us.b{text-decoration-color:var(--bad)}
 .ln.hl{outline:2px solid var(--accent);border-radius:3px}
 table.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;font-size:13px;border:1px solid var(--line);border-radius:6px}
 .t th,.t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -148,6 +149,13 @@ const ccol = (c) => c == null ? cssv('--pdf') : c >= THR ? cssv('--ok') : c >= 0
 const ccls = (c) => c == null || c >= THR ? '' : c < 0.5 ? 'badc' : 'lowc';
 const fmt = (c) => c == null ? 'text layer' : c.toFixed(2);
 const P = () => D.pages[S.page];
+// a line's text with its doubtful spans underlined (offsets count characters, as Python does)
+function mark(l){
+  if (!l.unsure || !l.unsure.length) return esc(l.text);
+  const ch = Array.from(l.text); let at = 0, out = '';
+  l.unsure.forEach(([a, b, c]) => { out += esc(ch.slice(at, a).join('')) + `<span class="us${c < 0.5 ? ' b' : ''}" title="${c.toFixed(2)}">${esc(ch.slice(a, b).join(''))}</span>`; at = b; });
+  return out + esc(ch.slice(at).join(''));
+}
 const layoutOn = () => D.layout && P().regions.length > 0;
 function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 1600); }
 
@@ -225,7 +233,7 @@ function styleOverlay(){
   const l = lid != null && linesShown() ? p.lines.find((x) => x.id === lid) : null;
   if (l) {
     const xs = l.polygon.map((q) => q[0]), ys = l.polygon.map((q) => q[1]);
-    tip.innerHTML = `<b>Line ${l.order+1} · ${l.confidence == null ? 'PDF text layer' : 'confidence ' + l.confidence.toFixed(2)}</b>${esc(l.text)}`;
+    tip.innerHTML = `<b>Line ${l.order+1} · ${l.confidence == null ? 'PDF text layer' : 'confidence ' + l.confidence.toFixed(2)}</b>${mark(l)}`;
     tip.style.left = Math.min(Math.min(...xs)/W*100, 70) + '%'; tip.style.top = `calc(${Math.max(...ys)/H*100}% + 6px)`; tip.hidden = false;
   } else tip.hidden = true;
 }
@@ -244,7 +252,9 @@ function renderSide(){
   applyHL();
 }
 
-const spanLine = (l) => `<span class="ln ${ccls(l.confidence)}" data-l="${l.id}">${esc(l.text)}</span>`;
+// blocks hold copies of the lines (sometimes cut): underline only when the text is the whole line
+const markOf = (l) => { const o = P().lines.find((x) => x.id === l.id); return o && o.text === l.text ? mark(o) : esc(l.text); };
+const spanLine = (l) => `<span class="ln ${ccls(l.confidence)}" data-l="${l.id}">${markOf(l)}</span>`;
 function badgeFor(b){
   if (b.region == null) return '';
   const r = P().regions.find((x) => x.id === b.region), c = COL[r ? r.label : 'paragraph'];
@@ -274,7 +284,7 @@ function docHTML(){
   if (!p.blocks.length) return '<p class="empty">No text found on this page.</p>';
   return `<p class="hint">${layoutOn() ? 'Markdown, rendered. Numbers are the reading order: click one to find it on the page.' : 'Lines grouped into paragraphs in reading order.'}</p>` +
     p.blocks.map((b) => `<div class="blk" data-br="${b.region == null ? '' : b.region}">${badgeFor(b)}<div class="bt">${blockHTML(b)}</div></div>`).join('') +
-    '<p class="hint" style="margin-top:10px"><span class="lowc">Yellow</span> = check (0.5–0.9), <span class="badc">red</span> = likely wrong (under 0.5).</p>';
+    '<p class="hint" style="margin-top:10px"><span class="lowc">Yellow</span> = check (0.5–0.9), <span class="badc">red</span> = likely wrong (under 0.5). <span class="us">Underlined</span> = the characters the reader is least sure of.</p>';
 }
 function allFields(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'fields' && b.pairs.forEach((q) => out.push([q.key, q.value, p.number, q.key_confidence, q.value_confidence])))); return out; }
 function allTables(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b, i) => b.kind === 'table' && out.push({p: p.number, grid: b.grid.map((r) => r.map((c) => c.text)), i}))); return out; }
@@ -295,14 +305,14 @@ function regionsHTML(){
     const low = ls.filter((l) => l.confidence != null && l.confidence < THR), bad = low.filter((l) => l.confidence < 0.5);
     const pv = ls.length ? ls.slice(0, 2).map((l) => l.text).join('  ·  ') : `(${r.label}, no text)`;
     return `<div class="rc" data-rc="${r.id}"><button data-r="${r.id}" aria-expanded="${S.selR === r.id}"><span class="rh"><span class="sq" style="background:${c}">${r.order+1}</span><b style="font-size:13px">${esc(r.label)}</b><span class="score"><span><i style="width:${Math.round(r.score*100)}%;background:${c}"></i></span>${r.score.toFixed(2)}</span></span><span class="pv">${esc(pv)}</span>${low.length ? `<span class="wn">${bad.length ? bad.length + ' likely wrong, ' + (low.length - bad.length) + ' to check' : low.length + ' to check'}</span>` : ''}</button>` +
-      (S.selR === r.id && ls.length ? `<div class="rl">${ls.map((l) => `<div><span>${esc(l.text)}</span><span style="font-size:12px;font-weight:600;color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></div>`).join('')}</div>` : '') + '</div>';
+      (S.selR === r.id && ls.length ? `<div class="rl">${ls.map((l) => `<div><span>${mark(l)}</span><span style="font-size:12px;font-weight:600;color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></div>`).join('')}</div>` : '') + '</div>';
   }).join('');
 }
 function textHTML(){
   const p = P();
   if (!p.lines.length) return '<p class="empty">No lines found.</p>';
-  return '<p class="hint">Every line the line detector found, in reading order, with its confidence. Click one to find it on the page.</p>' +
-    p.lines.map((l) => `<button class="tr ${l.confidence == null ? '' : l.confidence < 0.5 ? 'bad' : l.confidence < THR ? 'low' : ''}" data-l="${l.id}"><span class="k">${l.order+1}</span><span class="x">${esc(l.text)}</span><span class="c" style="color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></button>`).join('');
+  return '<p class="hint">Every line the line detector found, in reading order, with its confidence; the least sure characters are underlined. Click one to find it on the page.</p>' +
+    p.lines.map((l) => `<button class="tr ${l.confidence == null ? '' : l.confidence < 0.5 ? 'bad' : l.confidence < THR ? 'low' : ''}" data-l="${l.id}"><span class="k">${l.order+1}</span><span class="x">${mark(l)}</span><span class="c" style="color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></button>`).join('');
 }
 function jsonHTML(){
   const p = P(), r = S.selR != null ? p.regions.find((x) => x.id === S.selR) : null;

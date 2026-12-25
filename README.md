@@ -28,7 +28,7 @@ nary line.png --lines                 # one cropped text line per image (the v0.
 import nary
 page = nary.read_page("letter.jpg")      # path, PIL image or numpy array
 print(page.to_text())                    # lines in reading order; page.to_markdown(), page.to_json()
-for line in page.lines:                  # {id, polygon, text, confidence, order}
+for line in page.lines:                  # {id, polygon, text, confidence, unsure, order}
     print(line["confidence"], line["text"])
 pages = nary.read_pdf("report.pdf", pages="1-3")   # needs the pdf extra (pypdfium2)
 ```

@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0b3 (December 2026): doubtful characters, corrections
+
+No new model files: the same reader, line detector and layout detector as v0.3.0b1.
+
+- Confidence inside a line: `Reader.read_scored` gives `clusters`, the confidence of every Khmer cluster (or
+  other character), and each line of a page gets `unsure`: `[[start, end, confidence], ...]`, the spans of its
+  text under 0.7. On held-out dev pages 54% of the marked clusters are really wrong and 60% of all wrong ones
+  are marked. The Space underlines them, on pages and in the single-line cards.
+- Stray marks: a small box on top of a much bigger Khmer line that reads as "0", "o" or a dot (the ring of a
+  vowel sign on big sign letters), or as one or two unsure characters, is dropped. On the dev pages no real
+  line is lost and 27 false ones go (35 with the photo detector).
+- Space: "Wrong text? Send the right one", an opt-in way to send the right text of one line to a private
+  dataset. Off until it is switched on (docs/CORRECTIONS.md); nothing else is ever stored.
+- Layout training (for the next model): phone-photo and scan changes on the fly (`nary.layoutdet.photo`:
+  tilt, perspective, bent paper, desks and keyboards, shadows, faded thermal print), a fixed photo validation
+  set (`scripts/layout_data.py photos`), a page drawn twice no longer looks the same twice, and DocLayNet's
+  "picture" no longer argues against Nary's "figure" (logos, charts).
+
 ## v0.3.0b2 (December 2026): new playground
 
 No new model files: the same reader, line detector and layout detector as v0.3.0b1.

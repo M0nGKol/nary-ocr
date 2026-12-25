@@ -227,12 +227,50 @@ def merge_markers(found: list, gap: float = 0.5, square: float = 1.6) -> list:
     return [(q, sc) for q, sc in items]
 
 
+# A vowel sign, a diacritic or a subscript that the detector boxed on its own, on top of the line it
+# belongs to: on big sign letters the ring of "\u17c6" comes back as a line reading "0".
+MARK_LIKE = frozenset("0\u17e0oO\u00b0\u2022.\u00b7'\u2019`^~-_,\u2026")
+MARK_HEIGHT = 0.5        # at most this share of the line's height, and no wider than 1.2x it
+MARK_CONFIDENCE = 0.6    # any other 1-2 character read there is dropped only below this confidence
+KHMER_LETTER = re.compile(r"[\u1780-\u17a2]")
+
+
+def drop_marks(lines: list[dict]) -> list[dict]:
+    """Drop a small box that sits on a much bigger Khmer line (inside its box, or touching its top or
+    bottom edge) and reads as a mark ("0", "o", a dot) or as 1-2 unsure characters: it is a piece of
+    that line, which already holds it. Position and size are not enough (a box over several rows of a
+    newspaper holds real words), so longer or surer reads always stay. lines: [{polygon, text,
+    confidence, ...}]."""
+    rects = [_rect(x["polygon"]) for x in lines]
+    out = []
+    for i, (ln, (x0, y0, x1, y1)) in enumerate(zip(lines, rects)):
+        t = (ln["text"] or "").strip()
+        w, h = x1 - x0, y1 - y0
+        if 0 < len(t) <= 2 and (all(c in MARK_LIKE for c in t) or ln["confidence"] < MARK_CONFIDENCE):
+            on = False
+            for j, (u0, v0, u1, v1) in enumerate(rects):
+                H = v1 - v0
+                if j == i or h > MARK_HEIGHT * H or w > 1.2 * H or u1 - u0 < 2 * w \
+                        or not KHMER_LETTER.search(lines[j]["text"] or ""):
+                    continue
+                across = min(x1, u1) - max(x0, u0)
+                down = min(y1, v1) - max(y0, v0)          # negative: the gap above or below the line
+                if across >= 0.8 * w and down >= -0.2 * H:
+                    on = True
+                    break
+            if on:
+                continue
+        out.append(ln)
+    return out
+
+
 def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", markers: bool = True,
                junk: bool = True) -> list[dict]:
     """The page pipeline shared by PageReader and scripts/predict_pages.py: detect, join markers,
-    order, straighten, read, drop junk. Returns [{polygon, text, confidence, box_score}] in order."""
+    order, straighten, read, drop junk and stray marks. Returns [{polygon, text, confidence, unsure,
+    box_score}] in order; unsure: [[start, end, confidence], ...], the doubtful spans of the text."""
     from .detect.postprocess import reading_order
-    from .infer import to_height
+    from .infer import to_height, unsure_spans
     found = detector(gray)
     if markers:
         found = merge_markers(found)
@@ -254,15 +292,16 @@ def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", mark
         if junk and is_junk(r["text"], r["confidence"], edge or modality in PHOTO_MODALITIES):
             continue
         out.append({"polygon": np.asarray(found[i][0], np.float32), "text": r["text"],
-                    "confidence": r["confidence"], "box_score": round(float(found[i][1]), 4)})
-    return out
+                    "confidence": r["confidence"], "unsure": unsure_spans(r.get("clusters") or []),
+                    "box_score": round(float(found[i][1]), 4)})
+    return drop_marks(out) if junk else out
 
 
 @dataclass
 class Page:
     width: int
     height: int
-    lines: list[dict] = field(default_factory=list)   # {id, polygon, text, confidence, order}
+    lines: list[dict] = field(default_factory=list)   # {id, polygon, text, confidence, unsure, order}
     source: str = "ocr"                                # "ocr" or "pdf_text"
     seconds: float = 0.0
     page_number: int | None = None                     # PDF pages, from 1
@@ -438,7 +477,8 @@ class PageReader:
                 lgray = lgray[y0:y1, x0:x1]
         found = read_lines(self.detector_for(modality), self.reader, gray, modality)
         lines = [{"id": k, "polygon": np.round(ln["polygon"] + [ox, oy], 1).tolist(), "text": ln["text"],
-                  "confidence": ln["confidence"], "order": k} for k, ln in enumerate(found)]
+                  "confidence": ln["confidence"], "unsure": ln.get("unsure", []), "order": k}
+                 for k, ln in enumerate(found)]
         regions = []
         if layout is not None:
             from .structure import attach, clean, grow_tables, main_ids
@@ -535,7 +575,7 @@ def pdf_text_lines(pg, scale: float) -> tuple[list[dict], bool]:
         for (x0, y0, x1, y1), t in runs:
             lines.append({"id": len(lines), "polygon": [[round(x0, 1), round(y0, 1)], [round(x1, 1), round(y0, 1)],
                                                         [round(x1, 1), round(y1, 1)], [round(x0, 1), round(y1, 1)]],
-                          "text": t, "confidence": None, "order": len(lines)})
+                          "text": t, "confidence": None, "unsure": [], "order": len(lines)})
         return lines, legacy
     finally:
         tp.close()

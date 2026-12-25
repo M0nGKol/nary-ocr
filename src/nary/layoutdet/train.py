@@ -123,6 +123,8 @@ def build_pages(cfg: DictConfig, split: str) -> list[dict]:
             print(f"[nary.layoutdet] {s.name} {split}: {path} missing, skipped")
             continue
         got = load_pages(path, s.name)
+        if split == "train" and s.get("skip_layouts"):
+            got = [p for p in got if p.get("layout") not in s.skip_layouts]
         if cfg.data.get("max_pages"):
             got = got[: cfg.data.max_pages]
         if split == "val":
@@ -144,7 +146,8 @@ def main(cfg: DictConfig) -> None:
     total = int(cfg.schedule.max_steps)
     weights = {s.name: s.get("weight", 1.0) for s in d.sources}
     train_dl = torch.utils.data.DataLoader(
-        LayoutDataset(train_pages, True, tuple(d.long_side), seed=cfg.seed), batch_size=d.batch_size,
+        LayoutDataset(train_pages, True, tuple(d.long_side), seed=cfg.seed, photo_share=d.get("photo"),
+                      scan_share=d.get("scan", 0.0)), batch_size=d.batch_size,
         num_workers=d.workers, collate_fn=collate,
         sampler=weighted_sampler(train_pages, weights, total * d.batch_size + d.batch_size, cfg.seed),
         persistent_workers=d.workers > 0, pin_memory=torch.cuda.is_available(), drop_last=True,

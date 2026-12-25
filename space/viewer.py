@@ -15,6 +15,7 @@ from urllib.parse import quote
 import cv2
 import numpy as np
 
+from nary.infer import unsure_spans
 from nary.structure import blocks as structure_blocks
 from nary.structure import markdown_of
 
@@ -60,7 +61,7 @@ def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
         notices.append({"kind": "warn", "text": f"{len(low)} of {len(page.lines)} lines are likely wrong: the image may be "
                                                 "blurry, small, tilted or handwritten. A sharper, straighter photo usually helps."})
     lines = [{"id": x["id"], "order": x["order"], "text": x["text"], "confidence": x.get("confidence"),
-              "polygon": [[round(float(a)), round(float(b))] for a, b in x["polygon"]], "region": x.get("region")}
+              "unsure": x.get("unsure") or [], "polygon": [[round(float(a)), round(float(b))] for a, b in x["polygon"]], "region": x.get("region")}
              for x in sorted(page.lines, key=lambda x: x["order"])]
     return {"number": number, "source": page.source, "width": page.width, "height": page.height,
             "seconds": float(page.seconds or 0.0), "image": _jpeg(rgb, IMAGE_SIDE, 82), "thumb": _jpeg(rgb, THUMB_SIDE, 70),
@@ -109,6 +110,17 @@ def _col(c: float) -> tuple[str, str]:
     return ("#166534", "#DCFCE7") if c >= THR else ("#92400E", "#FEF3C7") if c >= 0.5 else ("#991B1B", "#FEE2E2")
 
 
+def _marked(r: dict) -> str:
+    """The line's text with the characters the reader is least sure of underlined."""
+    text, out, at = r["text"], [], 0
+    for a, b, c in unsure_spans(r.get("clusters") or []):
+        col = "#B91C1C" if c < 0.5 else "#B45309"
+        out += [html.escape(text[at:a]), f'<span title="{c:.2f}" style="text-decoration:underline wavy {col} 1.5px;'
+                f'text-underline-offset:5px;text-decoration-skip-ink:none">{html.escape(text[a:b])}</span>']
+        at = b
+    return "".join(out) + html.escape(text[at:])
+
+
 HOW = {"print": "print", "scene": "scene", "handwriting": "handwriting", "whiteboard": "whiteboard", "generic": "generic"}
 
 
@@ -120,7 +132,8 @@ def line_cards(results: list[dict], crops: list[np.ndarray], names: list[str], a
     head = (f'<div style="display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;padding:4px 2px 10px">'
             f'<span><b style="font-size:20px">{n}</b> line{"s" if n != 1 else ""}</span>'
             f'<span><b style="font-size:20px;color:#B45309">{low}</b> to check</span>'
-            f'<span><b style="font-size:20px;color:#B91C1C">{bad}</b> likely wrong</span></div>')
+            f'<span><b style="font-size:20px;color:#B91C1C">{bad}</b> likely wrong</span>'
+            f'<span style="font-size:13px;opacity:.75">Underlined = the characters the reader is least sure of</span></div>')
     cards = []
     for r, crop, name in zip(results, crops, names):
         fg, bg = _col(r["confidence"])
@@ -150,7 +163,7 @@ def line_cards(results: list[dict], crops: list[np.ndarray], names: list[str], a
             f'<div style="flex:0 0 240px"><img src="{_jpeg(crop, 480, 85)}" alt="Cropped line {html.escape(name)}" style="max-width:240px;max-height:110px;border-radius:6px;border:1px solid var(--block-border-color,#E4E2DD)">'
             f'<div style="font-size:12px;opacity:.7;margin-top:4px">{html.escape(name)}</div></div>'
             '<div style="flex:1 1 300px;min-width:0">'
-            f'<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;font-size:22px;line-height:1.5;word-break:break-word">{html.escape(r["text"]) or "<i>(nothing read)</i>"}</div>'
+            f'<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;font-size:22px;line-height:1.5;word-break:break-word">{_marked(r) or "<i>(nothing read)</i>"}</div>'
             f'<span style="font-weight:700;font-size:13px;padding:3px 8px;border-radius:6px;color:{fg};background:{bg}">{r["confidence"]:.2f}</span></div>'
             '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'
             + "".join(f'<span style="font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--block-border-color,#E4E2DD)">{html.escape(c)}</span>' for c in chips)

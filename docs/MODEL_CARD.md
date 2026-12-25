@@ -40,7 +40,7 @@ nary receipt.jpg --layout --format md        # v0.3 beta: headings, tables, key:
 import nary
 page = nary.read_page("letter.jpg")          # path, PIL image or numpy array
 print(page.to_text())
-for line in page.lines:                      # {id, polygon, text, confidence, order}
+for line in page.lines:                      # {id, polygon, text, confidence, unsure, order}
     print(round(line["confidence"], 2), line["text"])
 pages = nary.read_pdf("report.pdf")          # Khmer text layers are used as they are
 page = nary.read_page("receipt.jpg", layout=True)   # v0.3 beta: page.regions, structured to_markdown()

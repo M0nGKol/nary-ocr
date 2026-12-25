@@ -187,3 +187,77 @@ def test_labelme_import(tmp_path):
     assert [r["order"] for r in page["regions"]] == [0, 1, 2, 3]
     assert page["fields"] == [{"group": 1, "form_key": 1, "form_value": 2}]
     assert page["regions"][3]["table_truth"]["format"] == "csv"
+
+
+def _checker_page():
+    """A white page with one black box: easy to find again after any warp."""
+    img = np.full((1000, 700), 255, np.uint8)
+    cv2.rectangle(img, (150, 300), (550, 500), 0, -1)
+    return img, np.array([[150, 300, 550, 500]], np.float32), np.array([LABEL_ID["table"]])
+
+
+def test_photo_boxes_follow_the_page(monkeypatch):
+    import random
+
+    from nary.layoutdet import photo as Ph
+    monkeypatch.setattr(Ph, "background", lambda w, h, rng: np.full((h, w), 200, np.uint8))
+    monkeypatch.setattr(Ph, "light", lambda img, rng, strength=1.0: img)
+    monkeypatch.setattr(Ph, "camera", lambda img, rng: img)
+    monkeypatch.setattr(Ph, "folds", lambda img, rng: img)
+    monkeypatch.setattr(Ph, "fade", lambda img, rng: img)
+    for seed in range(40):
+        img, boxes, ids = _checker_page()
+        out, b, i = (Ph.photo if seed % 4 else Ph.scan)(img, boxes, ids, 800, random.Random(seed))
+        assert max(out.shape) == 800 and out.dtype == np.uint8
+        n, _, st, _ = cv2.connectedComponentsWithStats((out < 45).astype(np.uint8))
+        k = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        x, y, w, h = st[k, :4]
+        seen = np.array([[x, y, x + w, y + h]], np.float32)
+        assert len(b) == 1 and i.tolist() == ids.tolist() and box_iou(b, seen)[0, 0] > 0.9, seed
+
+
+def test_photo_drops_boxes_that_left_the_picture():
+    from nary.layoutdet.photo import _move_boxes
+    M = np.float32([[1, 0, -100], [0, 1, 0], [0, 0, 1]])
+    b, i = _move_boxes(np.float32([[0, 0, 120, 50], [60, 0, 260, 50], [150, 10, 250, 60]]), np.array([0, 1, 2]), M, None, 300, 200, 100)
+    assert i.tolist() == [1, 2] and b[0].tolist() == [0, 0, 160, 50]
+
+
+def test_dataset_photo_share_and_no_repeats(tmp_path):
+    pages = load_pages(_write_pages(tmp_path), "rendered")
+    ds = LayoutDataset(pages, train=True, long_side=(256, 320), photo_share={"rendered": 1.0})
+    a, b = ds[0], ds[0]
+    assert a["image"].shape != b["image"].shape or (a["image"] != b["image"]).any()   # a new picture every time
+    assert "heat" in a and a["scale"] == 1.0 and len(a["boxes"]) <= 2
+    pages[0]["style"] = "photo"                                                       # already a photo: light changes only
+    assert ds[0]["scale"] != 1.0
+    val = LayoutDataset(pages, train=False, val_long_side=320, photo_share={"rendered": 1.0}, scan_share=1.0)
+    assert (val[1]["image"] == val[1]["image"]).all() and val[1]["scale"] < 1.0       # validation is never changed
+
+
+def test_twin_label_is_not_punished():
+    boxes, pic, fig = np.float32([[100, 100, 300, 260]]), LABEL_ID["picture"], LABEL_ID["figure"]
+    plain = make_targets(boxes, np.array([pic]), 512, 512, len(LABELS))
+    twin = make_targets(boxes, np.array([pic]), 512, 512, len(LABELS), {pic: fig})
+    assert plain["heat"][fig].max() == 0 and 0.99 < twin["heat"][fig].max() < 1
+    assert (plain["heat"][pic] == twin["heat"][pic]).all() and twin["heat"].max() == 1 and (twin["heat"] == 1).sum() == 1
+    # a detector that says "figure" there pays almost nothing with the twin, a lot without it
+    logits = torch.full((1, len(LABELS), 128, 128), -6.0)
+    logits[0, fig, 45, 50] = 6.0
+    cost = [focal_loss(logits, torch.from_numpy(x["heat"])[None]).item() for x in (plain, twin)]
+    assert cost[0] - cost[1] > 5
+
+
+def test_skip_layouts():
+    from omegaconf import OmegaConf
+
+    from nary.layoutdet import train as TR
+    old, TR.load_pages = TR.load_pages, lambda path, name: [{"layout": "form"}, {"layout": "letter2"}]
+    try:
+        cfg = OmegaConf.create({"data_root": "/", "data": {"max_pages": None, "val_pages_per_source": 9, "sources": [
+            {"name": "a", "train": __file__, "val": __file__, "weight": 1, "skip_layouts": ["form"]},
+            {"name": "b", "val": __file__, "weight": 0}]}})
+        assert TR.build_pages(cfg, "train") == [{"layout": "letter2"}]
+        assert len(TR.build_pages(cfg, "val")) == 4
+    finally:
+        TR.load_pages = old

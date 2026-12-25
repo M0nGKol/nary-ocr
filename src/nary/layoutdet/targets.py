@@ -31,6 +31,9 @@ def page_boxes(regions: list[dict], labels: dict[str, int], scale: float = 1.0) 
     return np.asarray(boxes, np.float32).reshape(-1, 4), np.asarray(ids, np.int64)
 
 
+NEAR_ONE = 0.999          # heat the focal loss ignores: not a positive (1), and (1 - 0.999)^4 is no penalty
+
+
 def _gaussian(heat: np.ndarray, cx: int, cy: int, sx: float, sy: float) -> None:
     h, w = heat.shape
     rx, ry = max(1, int(3 * sx)), max(1, int(3 * sy))
@@ -43,7 +46,11 @@ def _gaussian(heat: np.ndarray, cx: int, cy: int, sx: float, sy: float) -> None:
     np.maximum(heat[y0:y1, x0:x1], g, out=heat[y0:y1, x0:x1])
 
 
-def make_targets(boxes: np.ndarray, ids: np.ndarray, H: int, W: int, n_labels: int) -> dict:
+def make_targets(boxes: np.ndarray, ids: np.ndarray, H: int, W: int, n_labels: int,
+                 twins: dict[int, int] | None = None) -> dict:
+    """twins {label: other label}: at the centre of a `label` region the other label is neither taught nor
+    punished (its heat is just under 1, where the focal loss has no weight). For sources that draw the
+    line between two labels elsewhere: DocLayNet calls logos and charts pictures, Nary calls them figures."""
     h, w = H // STRIDE, W // STRIDE
     heat = np.zeros((n_labels, h, w), np.float32)
     size = np.zeros((2, h, w), np.float32)
@@ -58,6 +65,9 @@ def make_targets(boxes: np.ndarray, ids: np.ndarray, H: int, W: int, n_labels: i
         bw, bh = max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)
         _gaussian(heat[ids[i]], ix, iy, max(ALPHA * bw / 6, 0.5), max(ALPHA * bh / 6, 0.5))
         heat[ids[i], iy, ix] = 1.0
+        if twins and int(ids[i]) in twins:
+            other = heat[twins[int(ids[i])]]
+            np.maximum(other, np.minimum(heat[ids[i]], NEAR_ONE), out=other, where=other < 1.0)
         size[:, iy, ix] = np.log(bw), np.log(bh)
         offset[:, iy, ix] = cx - ix, cy - iy
         mask[iy, ix] = 1.0

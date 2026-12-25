@@ -274,3 +274,19 @@ def test_photo_modalities_use_the_photo_detector(monkeypatch):
 
 def test_no_photo_detector_from_the_hub_by_default():
     assert P.PHOTO_FROM_HUB is False
+
+
+def test_drop_marks_removes_pieces_of_a_line_and_keeps_real_text():
+    def ln(x0, y0, x1, y1, text, conf=0.95):
+        return {"polygon": np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]), "text": text, "confidence": conf}
+    big = ln(0, 100, 900, 260, "ការគ្រប់គ្រងសំរាមនៅ")
+    kept = lambda *small: [x["text"] for x in P.drop_marks([big, *small])][1:]  # noqa: E731
+    assert kept(ln(560, 110, 600, 135, "0", 0.99)) == []             # the ring of a vowel sign, inside the box
+    assert kept(ln(560, 70, 600, 95, "o", 0.9)) == []                # ... or touching its top edge
+    assert kept(ln(560, 110, 600, 135, "5", 0.4)) == []              # an unsure 1-2 character read
+    assert kept(ln(560, 110, 600, 135, "5", 0.9)) == ["5"]           # a sure one stays
+    assert kept(ln(300, 110, 420, 150, "បាន", 0.3)) == ["បាន"]       # a word stays (a box over several rows)
+    assert kept(ln(560, 20, 600, 45, "0", 0.9)) == ["0"]             # further away
+    assert kept(ln(950, 150, 1000, 200, "0", 0.9)) == ["0"]          # beside the line (a table cell)
+    latin = [ln(0, 100, 900, 260, "NatureFRESH"), ln(560, 110, 600, 135, "0", 0.9)]
+    assert len(P.drop_marks(latin)) == 2                             # only on Khmer lines

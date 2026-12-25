@@ -157,8 +157,55 @@ next to the line reader, then:
 
 The text (`to_text()`, the lines) is the same with and without layout. Tests: `tests/test_structure.py`.
 
-Next: photo augmentation for layout training and renderer receipts closer to real ones (bilingual
-two-row headers, "Key : value" columns, item option lines, logos), then a `layout_small` fine-tune;
-scoring on the 60 real dev pages; table cells and merged headers; key-value pairs from the detector's
-form_key / form_value boxes by position.
+## Retrain 2: more kinds of documents, and photos (`layout_small2`)
 
+Why: the first rendered set had 7 page kinds, all without logos, pictures or captions, and its forms put "name:
+value" in one box. The current model on 300 pages of the second set and on the same pages as phone photos:
+
+| Validation set | mAP@0.5 of `layout_small` |
+|---|---|
+| Old rendered pages (`val`) | 99.2% |
+| Second set (`val2`) | 41.9% |
+| Second set as phone photos (`val2_photo`) | 19.9% |
+
+(form_key 8%, form_value 2%, figure 0%, title 25%, table 75% on `val2`.) These are still our own drawings: the
+gate stays the 60 real dev pages. Measured on a small trial render; the numbers for the real `val2` come from
+the Colab run.
+
+What is new:
+- **Second set** (khmer-renderer, `layouts2.py`): receipts (logo, two-language fields and headers, option lines,
+  totals, QR code), invoices, payment slips, letters with a letterhead, forms (one box per field name and per
+  value or empty slot), tables (merged and two-row headers, borderless, striped), reports (charts, captions,
+  footnotes), news pages, textbook pages (diagrams), certificates, posters. Labels follow the guide for the
+  real pages. QR codes and barcodes are `figure`.
+- **Photos on the fly** (`nary.layoutdet.photo`): 35% of the rendered and 15% of the DocLayNet samples become
+  phone photos, 15% slightly turned scans; about 15 ms a page instead of 7.
+- DocLayNet's "picture" (it also holds logos and charts) no longer teaches that a logo is not a `figure`.
+
+```bash
+# 1. Render (khmer-renderer, its own venv): about 10-20 minutes and 2-3 GB for the training pages
+cd ~/Downloads/khmer-renderer && source .venv/bin/activate
+export DYLD_FALLBACK_LIBRARY_PATH=$(brew --prefix)/lib
+L=receipt2=14,invoice=9,slip=5,letter2=14,form2=13,table2=8,report=9,news=9,school2=9,certificate=5,poster=5
+S=clean=50,messenger=15,scan=25,photo=10
+python render_pages.py --total 8000 --seed 41 --out data/pages/layout2_train --layouts $L --styles $S --format jpg --workers 6
+python render_pages.py --total 300 --seed 42 --out data/pages/layout2_val --layouts $L --styles $S --format jpg --workers 6 --preview 12
+
+# 2. Convert (nary-ocr venv), and make the photo validation set; look at the previews
+cd ~/Downloads/nary-ocr && source .venv/bin/activate
+python scripts/layout_data.py rendered --src ../khmer-renderer/data/pages/layout2_train --out data/layout/rendered/train2 --preview 12
+python scripts/layout_data.py rendered --src ../khmer-renderer/data/pages/layout2_val --out data/layout/rendered/val2
+python scripts/layout_data.py photos --src data/layout/rendered/val2 --out data/layout/rendered/val2_photo --preview 12
+
+# 3. Pack and upload (private); the old tars do not change
+python scripts/layout_data.py pack --src data/layout/rendered --out data/layout_tars
+hf upload Nary-ocr/nary-layout data/layout_tars . --repo-type dataset --private
+```
+
+4. Push the dev repo, then Colab: `notebooks/colab_layout.ipynb`, `STEP = 'small2'`, `GPU = 'L4'` (or `'T4'`), run all.
+   8,000 steps from `layout_small/best.ckpt`.
+5. Good enough to go on: `val2` at least 85%, `val2_photo` at least 70%, DocLayNet not more than 3 points under its
+   54.1%. Then the KOI receipt photo by eye, then the 60 real dev pages (the gate).
+
+Next after that: table cells and merged headers; key-value pairs from the detector's form_key / form_value
+boxes by position.
