@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.3.0b2 (December 2026): new playground
+
+No new model files: the same reader, line detector and layout detector as v0.3.0b1.
+
+- New Space: one interactive viewer for the whole result. The page with every line and region
+  marked (Regions / Lines / Both), labels with scores on hover, reading-order numbers, a review mode
+  that shows only the lines under 0.9, region-type filters, zoom and a page strip for PDFs; hover or
+  click a line to see its text and confidence. Beside it: how the page was read (lines found, read,
+  regions, blocks), notices (text-layer pages, no layout found, many likely-wrong lines) and five
+  views: Document (the Markdown rendered, doubtful words marked, each block linked to its region),
+  Data (every field and table of the document, as CSV), Regions, Text and JSON. Copy and download
+  (.md, .json, .txt, .csv) run in the browser. Kind of text, red ink and PDF settings moved under
+  Advanced options.
+- Single line: several crops at once, one card each with the text, its confidence and how it was
+  read (print or scene, turned 90°), plus a CSV of all lines; sample line crops.
+- `nary.structure.blocks()`: the page as blocks (title, heading, list item, table with a grid of
+  cells, fields, caption, placeholder, paragraph), the one source for `to_markdown()` and the viewer.
+- Tables: a table box now also takes in a row sticking out of its bottom edge (the score-sheet
+  example's last row); a title or caption just above a table, and a whole paragraph under it, stay out.
+- `Reader.read_scored` gives each line's `tries`: every read made (print / scene, turned), with its
+  text and confidence.
+
 ## v0.3.0b1 (December 2026): layout preview (beta)
 
 A beta: the layout detector is new and has not been scored on real Khmer pages yet (that comes with

@@ -86,9 +86,9 @@ def _owner(lb, regions: list[dict], cover: float = LINE_COVER, skip: dict | None
 
 def grow_tables(lines: list[dict], regions: list[dict], near: float = 1.0) -> list[dict]:
     """Widen each table box to the lines in its rows, then down and up to rows within `near` line
-    heights, so a table found only around one column (a receipt's prices) holds the whole table.
-    Lines taken in are those outside every region or in a paragraph / list item of at most two
-    lines (an item's extra lines); dotted separator lines stop the growth."""
+    heights (and rows sticking out of its bottom or top edge), so a table found only around one column (a receipt's prices) holds the whole table.
+    Lines taken in are those outside every region or in a one-line paragraph / list item (an
+    item's extra lines; a whole paragraph under a table stays out); dotted separator lines stop the growth."""
     if not lines:
         return regions
     regions = [dict(r, box=[float(v) for v in r["box"]]) for r in regions]
@@ -107,14 +107,17 @@ def grow_tables(lines: list[dict], regions: list[dict], near: float = 1.0) -> li
                 owner = _owner(lb, [r for k, r in enumerate(regions) if k not in removed], skip=t)
                 if owner is not None:
                     n = sum(1 for x in lines if _owner(boxes[x["id"]], [owner]) is owner)
-                    if owner["label"] not in ("paragraph", "list_item") or n > 2:
+                    if owner["label"] not in ("paragraph", "list_item") or n > 1:
                         continue
                 x0, y0, x1, y1 = t["box"]
                 cy = (lb[1] + lb[3]) / 2
                 width = max(x1 - x0, h)
                 same_rows = y0 <= cy <= y1 and (lb[0] - x1 <= 0.5 * width and x0 - lb[2] <= 0.5 * width)
-                below = 0 <= lb[1] - y1 <= near * h
-                above = 0 <= y0 - lb[3] <= near * h
+                # under or over the box within `near` line heights, or sticking out of its bottom or top edge
+                below = lb[3] > y1 and lb[1] - y1 <= near * h and lb[1] >= y0
+                # upward only into lines of no region (a title or caption above a table stays out),
+                # or lines mostly inside the top edge
+                above = lb[1] < y0 and lb[3] <= y1 and ((owner is None and y0 - lb[3] <= near * h) or cy >= y0 - 0.25 * h)
                 if same_rows or ((below or above) and min(lb[2], x1) > max(lb[0], x0)):
                     t["box"] = [min(x0, lb[0]), min(y0, lb[1]), max(x1, lb[2]), max(y1, lb[3])]
                     taken.add(ln["id"])
@@ -263,10 +266,10 @@ def rows(lines: list[dict]) -> list[list[dict]]:
     return [sorted(r, key=lambda x: line_box(x)[0]) for r in out]
 
 
-def table_cells(lines: list[dict]) -> list[list[str]]:
-    """Table lines as a grid: rows by position, columns from the row with the most cells; every
-    other cell goes to the column it overlaps most (else the nearest), so "Subtotal ... $3.30" puts
-    the amount under Total. Two cells in one column are joined with a space."""
+def table_grid(lines: list[dict]) -> list[list[list[dict]]]:
+    """Table lines as a grid of cells, each cell the lines in it: rows by position, columns from the
+    row with the most cells; every other line goes to the column it overlaps most (else the
+    nearest), so "Subtotal ... $3.30" puts the amount under Total."""
     rs = [[x for x in r if x.get("text")] for r in rows(lines)]
     rs = [r for r in rs if r]
     if not rs:
@@ -275,15 +278,20 @@ def table_cells(lines: list[dict]) -> list[list[str]]:
     cols = [line_box(x) for x in widest]
     grid = []
     for r in rs:
-        cells = [""] * len(cols)
+        cells: list[list[dict]] = [[] for _ in cols]
         for x in r:
             b = line_box(x)
             over = [min(b[2], c[2]) - max(b[0], c[0]) for c in cols]
             k = int(np.argmax(over)) if max(over) > 0 else \
                 int(np.argmin([abs((b[0] + b[2]) / 2 - (c[0] + c[2]) / 2) for c in cols]))
-            cells[k] = f"{cells[k]} {x['text']}".strip()
+            cells[k].append(x)
         grid.append(cells)
     return grid
+
+
+def table_cells(lines: list[dict]) -> list[list[str]]:
+    """table_grid as text: two lines in one cell are joined with a space."""
+    return [[" ".join(x["text"] for x in c).strip() for c in r] for r in table_grid(lines)]
 
 
 def _table_md(grid: list[list[str]]) -> str:
@@ -299,34 +307,34 @@ def _texts(lines: list[dict]) -> list[str]:
     return [x["text"] for x in lines if x.get("text")]
 
 
-def units(lines: list[dict], regions: list[dict]) -> list[tuple[str, list[dict]]]:
-    """(label, lines) in reading order: the regions, plus runs of lines outside every region
-    (label "paragraph", split where Page.blocks would split them)."""
+def units(lines: list[dict], regions: list[dict]) -> list[tuple[str, list[dict], int | None]]:
+    """(label, lines, region id) in reading order: the regions, plus runs of lines outside every
+    region (label "paragraph", region None, split where Page.blocks would split them)."""
     by_id = {x["id"]: x for x in lines}
-    items: list[tuple[float, str, list[dict]]] = []
+    items: list[tuple[float | None, str, list[dict], int | None]] = []
     for r in regions:
         members = [by_id[i] for i in r["lines"] if i in by_id]
         key = min((x["order"] for x in members), default=None)
-        items.append((key, r["label"], members))
+        items.append((key, r["label"], members, r["id"]))
     # regions without lines keep their place between the regions with lines around them
-    filled: list[tuple[float, str, list[dict]]] = []
+    filled: list[tuple[float, str, list[dict], int | None]] = []
     last = -1.0
-    for key, label, members in items:
+    for key, label, members, rid in items:
         if key is None:
             key = last + 1e-3
-        filled.append((key, label, members))
+        filled.append((key, label, members, rid))
         last = key
     loose = sorted((x for x in lines if x.get("region") is None), key=lambda x: x["order"])
     run: list[dict] = []
     for ln in loose:
         if run and _new_block(run[-1], ln):
-            filled.append((run[0]["order"], "paragraph", run))
+            filled.append((run[0]["order"], "paragraph", run, None))
             run = []
         run.append(ln)
     if run:
-        filled.append((run[0]["order"], "paragraph", run))
+        filled.append((run[0]["order"], "paragraph", run, None))
     filled.sort(key=lambda t: t[0])
-    return [(label, members) for _, label, members in filled]
+    return [(label, members, rid) for _, label, members, rid in filled]
 
 
 def _new_block(prev: dict, ln: dict) -> bool:
@@ -336,10 +344,17 @@ def _new_block(prev: dict, ln: dict) -> bool:
     return ln["order"] != prev["order"] + 1 or y0 - py1 > 0.8 * h or y0 < py0 - 0.5 * h or x0 > px1 + h or x1 < px0 - h
 
 
-def markdown(lines: list[dict], regions: list[dict]) -> str:
-    """Markdown in reading order: title `#`, heading `##`, list items `-`, tables as Markdown tables,
-    form fields `**key** value`, captions and footnotes in italics, pictures as placeholders."""
-    out: list[str] = []
+def _ln(x: dict, text: str | None = None) -> dict:
+    return {"id": x["id"], "text": x["text"] if text is None else text, "confidence": x.get("confidence")}
+
+
+def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
+    """The page as blocks in reading order, the one source for markdown() and the viewer's Document
+    view. Each block: kind (title, heading, list_item, table, fields, caption, footnote, placeholder,
+    or the region label for plain text), region (id or None), lines [{id, text, confidence}];
+    tables add `grid` (rows of cells, each {text, confidence, lines}); fields add `pairs`
+    ({key, value, key_confidence, value_confidence, key_line, value_line, colon})."""
+    out: list[dict] = []
     lines = [x for x in lines if not FILLER.match(x.get("text") or "")]
     pairs = fields(lines)                           # value line id -> key line id
     keep = _foreground(lines, regions)
@@ -351,44 +366,89 @@ def markdown(lines: list[dict], regions: list[dict]) -> str:
     regions = [r for r in regions if not r["lines"] and r["id"] in main_ids(lines, regions) or
                any(i in keep for i in r["lines"])]
     us = units(lines, regions)
-    us = [(label, [x for x in members if x["id"] not in pairs]) for label, members in us]
-    us = [(label, members) for label, members in us if members or label in PLACEHOLDER]
+    us = [(label, [x for x in members if x["id"] not in pairs], rid) for label, members, rid in us]
+    us = [(label, members, rid) for label, members, rid in us if members or label in PLACEHOLDER]
+
+    def pair(k: dict, v: dict | None, colon: bool) -> dict:
+        vt = (VALUE_START.sub("", v["text"]) if colon else v["text"]) if v else ""
+        return {"key": k["text"].strip(), "value": vt.strip() if colon else vt, "key_confidence": k.get("confidence"),
+                "value_confidence": v.get("confidence") if v else None, "key_line": k["id"],
+                "value_line": v["id"] if v else None, "colon": colon}
+
     k = 0
     while k < len(us):
-        label, members = us[k]
+        label, members, rid = us[k]
         if members and all(x["id"] in value_of for x in members):     # "Key : value" lines
-            out.append("\n".join(f"**{x['text'].strip()}:** {VALUE_START.sub('', by_id[value_of[x['id']]]['text'])}"
-                                  for x in members))
+            out.append({"kind": "fields", "region": rid, "lines": [_ln(x) for x in members],
+                        "pairs": [pair(x, by_id[value_of[x["id"]]], True) for x in members]})
             k += 1
             continue
         members = [x if x["id"] not in value_of else
                    dict(x, text=f"{x['text'].strip()}: {VALUE_START.sub('', by_id[value_of[x['id']]]['text'])}")
                    for x in members]
-        texts = _texts(members)
-        if not texts:
+        members = [x for x in members if x.get("text")]
+        if not members:
             if label in PLACEHOLDER:
-                out.append(PLACEHOLDER[label])
+                out.append({"kind": "placeholder", "label": label, "region": rid, "lines": []})
             k += 1
             continue
-        one = " ".join(texts)
-        if label == "title":
-            out.append(f"# {one}")
-        elif label == "heading":
-            out.append(f"## {one}")
-        elif label == "list_item":
-            out.append(f"- {BULLET.sub('', one)}")
-        elif label == "table":
-            out.append(_table_md(table_cells(members)))
+        if label == "table":
+            grid = [[{"text": " ".join(x["text"] for x in c).strip(),
+                      "confidence": min((x.get("confidence") for x in c if x.get("confidence") is not None), default=None),
+                      "lines": [x["id"] for x in c]} for c in r] for r in table_grid(members)]
+            out.append({"kind": "table", "region": rid, "lines": [_ln(x) for x in members], "grid": grid})
         elif label == "form_key":
             nxt = us[k + 1] if k + 1 < len(us) else None
-            if nxt and nxt[0] == "form_value" and _texts(nxt[1]):
-                out.append(f"**{one}** {' '.join(_texts(nxt[1]))}")
-                k += 1
-            else:
-                out.append(f"**{one}**")
-        elif label in ("caption", "footnote"):
-            out.append(f"*{one}*")
+            if nxt and nxt[0] == "form_value" and nxt[1]:
+                v = nxt[1]
+                out.append({"kind": "fields", "region": rid, "lines": [_ln(x) for x in members + v],
+                            "pairs": [dict(pair({"text": " ".join(x["text"] for x in members), "id": members[0]["id"],
+                                                 "confidence": min((x.get("confidence") or 1) for x in members)},
+                                                {"text": " ".join(x["text"] for x in v), "id": v[0]["id"],
+                                                 "confidence": min((x.get("confidence") or 1) for x in v)}, False))]})
+                k += 2
+                continue
+            out.append({"kind": "fields", "region": rid, "lines": [_ln(x) for x in members],
+                        "pairs": [pair({"text": " ".join(x["text"] for x in members), "id": members[0]["id"],
+                                        "confidence": members[0].get("confidence")}, None, False)]})
+        elif label in ("title", "heading", "list_item", "caption", "footnote"):
+            out.append({"kind": label, "region": rid, "lines": [_ln(x) for x in members]})
         else:                                       # paragraph, header, footer, form_value, formula, text in pictures
-            out.append("\n".join(texts))
+            out.append({"kind": label if label in ("header", "footer", "formula") else "paragraph",
+                        "label": label, "region": rid, "lines": [_ln(x) for x in members]})
         k += 1
+    return out
+
+
+def markdown_of(bs: list[dict]) -> str:
+    """Markdown for blocks(): title `#`, heading `##`, list items `-`, tables as Markdown tables,
+    form fields `**key** value` ("Key : value" lines as `**Key:** value`), captions and footnotes
+    in italics, pictures as placeholders."""
+    out: list[str] = []
+    for b in bs:
+        one = " ".join(x["text"] for x in b["lines"])
+        kind = b["kind"]
+        if kind == "placeholder":
+            out.append(PLACEHOLDER[b["label"]])
+        elif kind == "title":
+            out.append(f"# {one}")
+        elif kind == "heading":
+            out.append(f"## {one}")
+        elif kind == "list_item":
+            out.append(f"- {BULLET.sub('', one)}")
+        elif kind == "table":
+            out.append(_table_md([[c["text"] for c in r] for r in b["grid"]]))
+        elif kind == "fields":
+            out.append("\n".join((f"**{p['key']}:** {p['value']}" if p["colon"] else
+                                   (f"**{p['key']}** {p['value']}" if p["value"] else f"**{p['key']}**"))
+                                  for p in b["pairs"]))
+        elif kind in ("caption", "footnote"):
+            out.append(f"*{one}*")
+        else:
+            out.append("\n".join(x["text"] for x in b["lines"]))
     return "\n\n".join(out)
+
+
+def markdown(lines: list[dict], regions: list[dict]) -> str:
+    """Markdown in reading order (blocks() then markdown_of())."""
+    return markdown_of(blocks(lines, regions))

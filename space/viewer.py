@@ -1,0 +1,160 @@
+"""The Space's result viewer: pages read by nary turned into one self-contained HTML page
+(viewer.html with the data inlined), shown in an iframe. Everything interactive (boxes, hover,
+tabs, downloads) runs in the browser, so a click costs no round trip to the Space.
+
+Also the single-line result cards (plain HTML, no script).
+"""
+from __future__ import annotations
+
+import base64
+import html
+import json
+from pathlib import Path
+from urllib.parse import quote
+
+import cv2
+import numpy as np
+
+from nary.structure import blocks as structure_blocks
+from nary.structure import markdown_of
+
+HERE = Path(__file__).parent
+TEMPLATE = (HERE / "viewer.html").read_text(encoding="utf-8")
+IMAGE_SIDE = 1600        # page image long side in the viewer (boxes stay in page pixels)
+THUMB_SIDE = 140
+VIEWER_HEIGHT = 900
+REPORT_URL = "https://github.com/M0nGKol/nary-ocr/issues/new"
+THR = 0.9
+
+
+def _jpeg(rgb: np.ndarray, side: int, quality: int) -> str:
+    h, w = rgb.shape[:2]
+    s = min(1.0, side / max(h, w))
+    img = cv2.resize(rgb, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA) if s < 1 else rgb
+    ok, buf = cv2.imencode(".jpg", cv2.cvtColor(np.ascontiguousarray(img), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
+
+
+def _plain_blocks(page) -> list[dict]:
+    """Without layout regions: the reader's paragraphs (Page.blocks) as plain blocks."""
+    return [{"kind": "paragraph", "region": None,
+             "lines": [{"id": x["id"], "text": x["text"], "confidence": x.get("confidence")} for x in b]}
+            for b in page.blocks()]
+
+
+def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
+    regions = page.regions if layout else []
+    bs = structure_blocks(page.lines, regions) if regions else _plain_blocks(page)
+    notices = []
+    if page.source == "pdf_text":
+        notices.append({"kind": "info", "text": "This page came from the PDF's own text layer: the text is exact, so it has "
+                                                "no confidence. Layout regions need the page image, so there are none here."})
+    if getattr(page, "legacy_font_suspect", False):
+        notices.append({"kind": "warn", "text": "This PDF's text layer looks like an old Khmer font (Limon, ABC), so the page "
+                                                "was read from the image instead."})
+    if layout and page.source == "ocr" and not page.regions and page.lines:
+        notices.append({"kind": "info", "text": "No document layout found: lines only. Layout regions are for documents; "
+                                                "a photo of a sign or a street comes out as lines."})
+    low = [x for x in page.lines if x.get("confidence") is not None and x["confidence"] < 0.5]
+    if page.lines and len(low) > 0.3 * len(page.lines):
+        notices.append({"kind": "warn", "text": f"{len(low)} of {len(page.lines)} lines are likely wrong: the image may be "
+                                                "blurry, small, tilted or handwritten. A sharper, straighter photo usually helps."})
+    lines = [{"id": x["id"], "order": x["order"], "text": x["text"], "confidence": x.get("confidence"),
+              "polygon": [[round(float(a)), round(float(b))] for a, b in x["polygon"]], "region": x.get("region")}
+             for x in sorted(page.lines, key=lambda x: x["order"])]
+    return {"number": number, "source": page.source, "width": page.width, "height": page.height,
+            "seconds": float(page.seconds or 0.0), "image": _jpeg(rgb, IMAGE_SIDE, 82), "thumb": _jpeg(rgb, THUMB_SIDE, 70),
+            "lines": lines, "regions": regions, "blocks": bs, "notices": notices, "json": page.to_dict()}
+
+
+def page_markdown(page, layout: bool) -> str:
+    if layout and page.regions:
+        return markdown_of(structure_blocks(page.lines, page.regions))
+    return page.to_markdown()
+
+
+def build(pages: list, images: list[np.ndarray], name: str, layout: bool) -> str:
+    """The iframe with the whole result for these pages (and their RGB images)."""
+    data = {
+        "name": Path(name).stem or "nary",
+        "layout": bool(layout),
+        "pages": [page_data(p, im, layout, p.page_number or i) for i, (p, im) in enumerate(zip(pages, images), 1)],
+        "exports": {
+            "md": "\n\n---\n\n".join(page_markdown(p, layout) for p in pages),
+            "txt": "\n\n".join(p.to_text() for p in pages),
+            "json": json.dumps([p.to_dict() for p in pages], ensure_ascii=False, indent=1),
+        },
+        "report": REPORT_URL + "?title=" + quote("Wrong result on the Space") + "&body=" + quote(
+            "What went wrong (and the right text, if you know it):\n\n"
+            "Kind of document:\n\nPlease attach the image only if it holds nothing private.\n"),
+    }
+    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    doc = TEMPLATE.replace("__NARY_DATA__", blob)
+    return (f'<iframe title="Nary result" srcdoc="{html.escape(doc, quote=True)}" '
+            f'style="width:100%;height:{VIEWER_HEIGHT}px;border:0;border-radius:12px" allow="clipboard-write"></iframe>')
+
+
+EMPTY = (
+    '<div style="height:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;'
+    'border:1.5px dashed var(--block-border-color,#C9C5BD);border-radius:12px;text-align:center;padding:24px">'
+    '<div style="font-size:18px;font-weight:600">Your result shows here</div>'
+    '<div style="max-width:440px;opacity:.75">Upload a photo, scan or PDF (or pick a sample) and press <b>Read document</b>. '
+    'You get the page with every line and region marked, the text as Markdown, fields and tables to download, '
+    'and each line\'s confidence.</div></div>')
+
+
+# --- single lines ---------------------------------------------------------------------------------
+
+def _col(c: float) -> tuple[str, str]:
+    return ("#166534", "#DCFCE7") if c >= THR else ("#92400E", "#FEF3C7") if c >= 0.5 else ("#991B1B", "#FEE2E2")
+
+
+HOW = {"print": "print", "scene": "scene", "handwriting": "handwriting", "whiteboard": "whiteboard", "generic": "generic"}
+
+
+def line_cards(results: list[dict], crops: list[np.ndarray], names: list[str], asked: str) -> str:
+    """One card per cropped line: the crop, the text, its confidence and how it was read."""
+    n = len(results)
+    low = sum(1 for r in results if 0.5 <= r["confidence"] < THR)
+    bad = sum(1 for r in results if r["confidence"] < 0.5)
+    head = (f'<div style="display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;padding:4px 2px 10px">'
+            f'<span><b style="font-size:20px">{n}</b> line{"s" if n != 1 else ""}</span>'
+            f'<span><b style="font-size:20px;color:#B45309">{low}</b> to check</span>'
+            f'<span><b style="font-size:20px;color:#B91C1C">{bad}</b> likely wrong</span></div>')
+    cards = []
+    for r, crop, name in zip(results, crops, names):
+        fg, bg = _col(r["confidence"])
+        chips = [f"Read as {HOW.get(r.get('modality'), r.get('modality') or '')}"]
+        if asked == "auto":
+            chips.append("Auto: kept the more confident read")
+        if r.get("rotation"):
+            chips.append(f"Turned 90° to the {'right' if r['rotation'] == 90 else 'left'}")
+        if r.get("reread"):
+            chips.append("Re-read at double width (dense line)")
+        note = ""
+        if r["confidence"] < 0.5:
+            note = "Likely wrong. A sharper crop, or the whole page in the Page mode, usually reads better."
+        elif r.get("modality") == "handwriting":
+            note = "Handwriting is the reader's weakest area: check this line."
+        tries = r.get("tries") or []
+        tries_html = ""
+        if len(tries) > 1:
+            rows = "".join(
+                f'<div style="display:flex;gap:10px;padding:3px 6px;border-radius:6px;{"background:rgba(22,163,74,.12)" if (t["modality"], t["rotation"]) == (r.get("modality"), r.get("rotation")) else ""}">'
+                f'<span style="flex:0 0 150px;opacity:.75">{html.escape(t["modality"])}{", turned " + str(t["rotation"]) + "°" if t["rotation"] else ""}</span>'
+                f'<span style="flex:1">{html.escape(t["text"])}</span><b style="color:{_col(t["confidence"])[0]}">{t["confidence"]:.2f}</b></div>'
+                for t in tries)
+            tries_html = f'<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px">How it was read ({len(tries)} tries)</summary><div style="font-size:13px;margin-top:4px">{rows}</div></details>'
+        cards.append(
+            '<article style="display:flex;flex-wrap:wrap;gap:14px;padding:12px;margin-bottom:10px;border:1px solid var(--block-border-color,#E4E2DD);border-radius:12px">'
+            f'<div style="flex:0 0 240px"><img src="{_jpeg(crop, 480, 85)}" alt="Cropped line {html.escape(name)}" style="max-width:240px;max-height:110px;border-radius:6px;border:1px solid var(--block-border-color,#E4E2DD)">'
+            f'<div style="font-size:12px;opacity:.7;margin-top:4px">{html.escape(name)}</div></div>'
+            '<div style="flex:1 1 300px;min-width:0">'
+            f'<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;font-size:22px;line-height:1.5;word-break:break-word">{html.escape(r["text"]) or "<i>(nothing read)</i>"}</div>'
+            f'<span style="font-weight:700;font-size:13px;padding:3px 8px;border-radius:6px;color:{fg};background:{bg}">{r["confidence"]:.2f}</span></div>'
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'
+            + "".join(f'<span style="font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--block-border-color,#E4E2DD)">{html.escape(c)}</span>' for c in chips)
+            + "</div>"
+            + (f'<div style="font-size:12px;margin-top:6px;padding:5px 8px;border-radius:6px;background:rgba(245,158,11,.14)">{html.escape(note)}</div>' if note else "")
+            + tries_html + "</div></article>")
+    return head + "".join(cards)

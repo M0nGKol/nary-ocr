@@ -105,3 +105,21 @@ def test_page_without_regions_is_unchanged():
     page2 = Page(width=200, height=200, lines=lines2, regions=regs)
     assert page2.to_text() == page.to_text()               # the text is the same with layout
     assert page2.to_markdown().startswith("## one")
+
+
+def test_table_takes_a_row_sticking_out_of_its_bottom():
+    lines = [line(0, 10, 10, 90, 30, "A"), line(1, 110, 10, 190, 30, "B"),
+             line(2, 10, 40, 90, 60, "1"), line(3, 110, 40, 190, 60, "2"),
+             line(4, 10, 70, 90, 90, "3"), line(5, 110, 70, 190, 90, "4")]
+    regs, lines = build(lines, [region("table", 0, 5, 200, 76)])      # cuts the last row at y = 76
+    table = next(r for r in regs if r["label"] == "table")
+    assert table["lines"] == [0, 1, 2, 3, 4, 5]
+
+
+def test_title_just_above_a_table_stays_out_of_it():
+    lines = [line(0, 10, 0, 190, 20, "Scores of class 12A"),
+             line(1, 10, 28, 90, 48, "Name"), line(2, 110, 28, 190, 48, "Score"),
+             line(3, 10, 58, 90, 78, "Dara"), line(4, 110, 58, 190, 78, "9")]
+    regs, lines = build(lines, [region("paragraph", 0, -4, 200, 24), region("table", 0, 22, 200, 82)])
+    table = next(r for r in regs if r["label"] == "table")
+    assert table["lines"] == [1, 2, 3, 4] and any(r["label"] == "paragraph" for r in regs)

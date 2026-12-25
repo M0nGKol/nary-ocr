@@ -68,11 +68,11 @@ if [ -n "$READER_DIR" ]; then
   rm -rf "$STAGE"
 fi
 if [ -n "$PHOTO_DET" ] && [ -f "$PHOTO_DET/detect.onnx" ]; then
-  hf upload "$MODEL" "$PHOTO_DET" detector_photo --include detect.onnx detect.json \
+  hf upload "$MODEL" "$PHOTO_DET" detector_photo --include detect.onnx --include detect.json \
     --commit-message "Photo detector for $TAG"
 fi
 if [ -n "$LAYOUT_DIR" ]; then
-  hf upload "$MODEL" "$LAYOUT_DIR" layout --include layout.onnx layout.json \
+  hf upload "$MODEL" "$LAYOUT_DIR" layout --include layout.onnx --include layout.json \
     --commit-message "Layout detector for $TAG"
 fi
 hf upload "$SPACE" space . --repo-type space --commit-message "Nary $TAG"

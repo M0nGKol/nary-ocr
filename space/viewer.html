@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nary result</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F6F5F2;--panel:#FFFFFF;--line:#E4E2DD;--line2:#D6D3CD;--ink:#1C1B19;--muted:#5F5B54;--soft:#F1EFEB;--well:#E9E7E2;--accent:#4338CA;--accentbg:#EEF2FF;
+--ok:#15803D;--mid:#B45309;--bad:#B91C1C;--pdf:#2563EB;--lowbg:#FEF3C7;--badbg:#FEE2E2;--infobg:#EFF6FF;--infoink:#1E3A8A;--warnbg:#FFFBEB;--warnink:#78350F;--code:#1C1B19;--codeink:#E7E5E0}
+@media (prefers-color-scheme: dark){:root{--bg:#141413;--panel:#1E1D1B;--line:#34322E;--line2:#45423D;--ink:#ECEAE5;--muted:#A8A39A;--soft:#2A2926;--well:#0F0F0E;--accent:#A5B4FC;--accentbg:#25264A;
+--ok:#4ADE80;--mid:#FBBF24;--bad:#F87171;--pdf:#60A5FA;--lowbg:#4A3A12;--badbg:#4C1D1D;--infobg:#172554;--infoink:#BFDBFE;--warnbg:#3A2A0E;--warnink:#FDE68A;--code:#0B0B0A;--codeink:#E7E5E0}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 Inter,"Noto Sans Khmer","Khmer OS",system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{display:flex;flex-wrap:wrap;gap:14px;height:100%;padding:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.viewer{flex:999 1 520px;height:100%}
+.result{flex:1 1 360px;max-width:520px;height:100%}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.seg{display:flex;background:var(--soft);border-radius:8px;padding:3px}
+.seg button{border:none;background:transparent;border-radius:6px;min-height:32px;padding:0 11px;font-size:13px;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.btn{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:13px;font-weight:500}
+.btn[aria-pressed=true]{border:2px solid var(--accent);background:var(--accentbg)}
+.btn.warn[aria-pressed=true]{border-color:var(--mid);background:var(--warnbg)}
+select{min-height:32px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13px;padding:0 4px}
+label.sm{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);min-height:38px;font-size:12px;color:var(--muted)}
+.chip{min-height:26px;padding:0 8px;border-radius:999px;border:1px solid var(--line2);background:var(--panel);font-size:12px;display:flex;align-items:center;gap:5px}
+.chip[aria-pressed=false]{border-style:dashed;color:var(--muted);text-decoration:line-through}
+.sw{width:8px;height:8px;border-radius:2px;display:inline-block}
+.stage{display:flex;flex:1;min-height:0}
+.pages[hidden]{display:none}
+.pages{flex:0 0 84px;border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.pages button{padding:5px;border-radius:8px;border:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:600}
+.pages button[aria-pressed=true]{border:2px solid var(--accent)}
+.pages img{width:56px;height:auto;border:1px solid var(--line);background:#fff}
+.tag{font-size:10px;font-weight:600;border-radius:4px;padding:1px 4px}
+.scroll{flex:1;min-width:0;overflow:auto;background:var(--well);padding:18px}
+.page{position:relative;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.1),0 8px 24px rgba(0,0,0,.12);background:#fff}
+.page img{display:block;width:100%;height:auto;user-select:none}
+.page svg{position:absolute;inset:0;width:100%;height:100%}
+.ov{position:absolute;inset:0;pointer-events:none}
+.lab{position:absolute;transform:translateY(-100%);height:18px;padding:0 6px;border-radius:3px 3px 3px 0;color:#fff;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap}
+.num{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;color:#fff;font-size:10px;font-weight:700;line-height:18px;text-align:center}
+.lnum{position:absolute;transform:translate(calc(-100% - 3px),-50%);min-width:16px;height:14px;padding:0 3px;border-radius:3px;color:#fff;font-size:9px;font-weight:700;line-height:14px;text-align:center}
+.tip{position:absolute;width:240px;padding:8px 10px;border-radius:8px;background:#1C1B19;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.3);z-index:5;pointer-events:none}
+.tip b{display:block;font-size:11px;color:#D6D3CD;font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);align-items:center}
+.lk{display:inline-block;width:14px;height:8px;border:2px solid;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.stats div{padding:10px 12px}.stats div+div{border-left:1px solid var(--line)}
+.stats b{display:block;font-size:19px}.stats span{font-size:12px;color:var(--muted)}
+.steps{list-style:none;margin:0;padding:8px 10px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border-bottom:1px solid var(--line)}
+.steps li{display:flex;flex-direction:column;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+.steps small{font-size:11px;color:var(--muted)}.steps small i{font-style:normal;font-weight:700;color:var(--accent)}
+.steps b{font-size:14px}.steps em{font-style:normal;font-size:10px;color:var(--muted)}
+.note{display:flex;gap:8px;padding:8px 12px;font-size:12px;border-bottom:1px solid var(--line)}
+.note.info{background:var(--infobg);color:var(--infoink)}.note.warn{background:var(--warnbg);color:var(--warnink)}
+.tabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{border:none;background:transparent;min-height:38px;padding:0 10px;font-size:14px;color:var(--muted);font-weight:500}
+.tabs button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+.pane{flex:1;overflow:auto;padding:12px 14px}
+.hint{margin:0 0 8px;font-size:12px;color:var(--muted)}
+.blk{display:flex;gap:10px;padding:6px;border-radius:8px}
+.blk.hl{background:var(--soft)}.blk.sel{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accentbg)}
+.badge{flex:0 0 26px;height:26px;border-radius:6px;font-size:12px;font-weight:600;border:1px solid}
+.bt{flex:1;min-width:0}
+.bt h2{margin:0;font-size:18px;line-height:1.4}.bt h3{margin:0;font-size:15px;line-height:1.4}
+.bt p{margin:0;font-size:13px;line-height:1.65}.bt .small{font-size:12px;color:var(--muted)}.bt .it{font-style:italic}
+.bt .formula{font-family:"JetBrains Mono",ui-monospace,monospace;background:var(--soft);border-radius:6px;padding:5px 8px;font-size:13px}
+.ph{display:inline-block;font-size:12px;color:var(--muted);border:1px dashed var(--line2);border-radius:6px;padding:2px 8px}
+.lowc{background:var(--lowbg);border-radius:3px;padding:0 2px}.badc{background:var(--badbg);border-radius:3px;padding:0 2px}
+.ln.hl{outline:2px solid var(--accent);border-radius:3px}
+table.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;font-size:13px;border:1px solid var(--line);border-radius:6px}
+.t th,.t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.t th{background:var(--soft)}.t tbody tr:last-child td{border-bottom:none}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px;font-size:13px}.fg .k{font-weight:600}
+.rc{border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.rc.hl{background:var(--soft)}.rc.sel{border:2px solid var(--accent)}
+.rc>button{width:100%;text-align:left;background:transparent;border:none;padding:9px 11px;display:flex;flex-direction:column;gap:4px}
+.rh{display:flex;align-items:center;gap:8px;width:100%}.rh .sq{width:22px;height:22px;border-radius:5px;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.score{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.score span{display:block;width:48px;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}.score span i{display:block;height:100%}
+.pv{font-size:13px;color:var(--muted)}.wn{font-size:12px;color:var(--mid)}
+.rl{border-top:1px solid var(--line);padding:6px 11px 9px;font-size:13px}.rl div{display:flex;gap:8px}.rl div span:first-child{flex:1}
+.tr{width:100%;text-align:left;border:none;background:transparent;display:flex;gap:10px;align-items:baseline;padding:4px 6px;border-radius:4px;font-size:13px}
+.tr .k{width:24px;color:var(--muted);font-size:11px}.tr .x{flex:1}.tr .c{font-size:12px;font-weight:600}
+.tr.low{background:var(--warnbg)}.tr.bad{background:var(--badbg)}.tr.hl{background:var(--soft)}.tr.sel{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accentbg)}
+pre.js{margin:0;padding:10px;background:var(--code);color:var(--codeink);border-radius:8px;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;word-break:break-word}
+.foot{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line);align-items:center}
+.foot .rep{margin-left:auto;border-color:#FCD34D;background:var(--warnbg);color:var(--warnink);font-weight:600;text-decoration:none;display:flex;align-items:center}
+.tb{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13px}.tb div{flex:1}
+.empty{font-size:13px;color:var(--muted);margin:0}
+.toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#1C1B19;color:#fff;padding:6px 12px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s}
+.toast.on{opacity:1}
+@media (prefers-reduced-motion: reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="card viewer" aria-label="Page viewer">
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Show on the page" id="show"></div>
+      <label class="sm">Labels <select id="labels"><option value="focus">On hover (type + score)</option><option value="type">All: type</option><option value="score">All: type + score</option></select></label>
+      <button class="btn" id="order" aria-pressed="false">1 2 3 Order numbers</button>
+      <button class="btn warn" id="review" aria-pressed="false">Review lines under 0.9</button>
+      <span style="margin-left:auto;display:flex;align-items:center;gap:4px">
+        <button class="btn" id="zout" aria-label="Zoom out">−</button><span id="ztxt" style="width:44px;text-align:center;font-size:13px;color:var(--muted)">Fit</span><button class="btn" id="zin" aria-label="Zoom in">+</button>
+      </span>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="stage">
+      <div class="pages" id="pages" role="group" aria-label="Pages" hidden></div>
+      <div class="scroll" id="scroll"><div class="page" id="page"><img id="img" alt=""><svg id="svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg><div class="ov" id="ov"></div><div class="tip" id="tip" role="status" hidden></div></div></div>
+    </div>
+    <div class="legend"><b style="color:var(--ink);font-weight:600">Line confidence</b>
+      <span><i class="lk" style="border-color:var(--ok)"></i>≥ 0.9 likely right</span><span><i class="lk" style="border-color:var(--mid)"></i>0.5–0.9 check</span>
+      <span><i class="lk" style="border-color:var(--bad)"></i>&lt; 0.5 likely wrong</span><span><i class="lk" style="border-color:var(--pdf)"></i>PDF text layer (exact)</span></div>
+  </section>
+  <section class="card result" aria-label="Result">
+    <div class="stats" id="stats"></div>
+    <ol class="steps" id="steps" aria-label="How this page was read"></ol>
+    <div id="notes"></div>
+    <div class="tabs" role="tablist" aria-label="Result views" id="tabs"></div>
+    <div class="pane" id="pane"></div>
+    <div class="foot">
+      <button class="btn" id="copy">Copy Markdown</button><button class="btn" data-dl="md">Download .md</button><button class="btn" data-dl="json">.json</button><button class="btn" data-dl="txt">.txt</button>
+      <a class="btn rep" id="report" target="_blank" rel="noopener">Report a wrong result</a>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script id="data" type="application/json">__NARY_DATA__</script>
+<script>
+(function(){
+const D = JSON.parse(document.getElementById('data').textContent);
+const COL = {title:'#B42318',heading:'#C2410C',paragraph:'#15803D',list_item:'#0E7490',table:'#7E22CE',formula:'#1D4ED8',header:'#57534E',footer:'#78716C',form_key:'#4338CA',form_value:'#0369A1',caption:'#A16207',footnote:'#4D7C0F',picture:'#BE185D',figure:'#9D174D',stamp:'#DC2626',signature:'#374151',ornament:'#A8A29E'};
+const THR = 0.9, ZOOMS = [0.5,0.75,1,1.5,2,3];
+const S = {page:0, show:'regions', labels:'focus', order:false, review:false, zoom:2, hidden:{}, selR:null, hovR:null, selL:null, hovL:null, tab:'doc'};
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ccol = (c) => c == null ? cssv('--pdf') : c >= THR ? cssv('--ok') : c >= 0.5 ? cssv('--mid') : cssv('--bad');
+const ccls = (c) => c == null || c >= THR ? '' : c < 0.5 ? 'badc' : 'lowc';
+const fmt = (c) => c == null ? 'text layer' : c.toFixed(2);
+const P = () => D.pages[S.page];
+const layoutOn = () => D.layout && P().regions.length > 0;
+function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 1600); }
+
+function regionsShown(){ return layoutOn() && S.show !== 'lines'; }
+function linesShown(){ return !layoutOn() || S.show !== 'regions'; }
+
+function renderBar(){
+  const opts = layoutOn() ? [['regions','Regions'],['lines','Lines'],['both','Both']] : [['lines','Lines']];
+  $('show').innerHTML = opts.map(([k,n]) => `<button data-show="${k}" aria-pressed="${(layoutOn() ? S.show : 'lines') === k}">${n}</button>`).join('');
+  $('labels').value = S.labels; $('labels').disabled = !layoutOn();
+  $('order').setAttribute('aria-pressed', S.order); $('review').setAttribute('aria-pressed', S.review);
+  $('ztxt').textContent = S.zoom === 2 ? 'Fit' : Math.round(ZOOMS[S.zoom] * 100) + '%';
+  const p = P(), counts = {};
+  p.regions.forEach((r) => { counts[r.label] = (counts[r.label] || 0) + 1; });
+  $('chips').innerHTML = layoutOn()
+    ? '<span style="font-weight:600;color:var(--ink)">Region types</span>' + Object.keys(counts).map((k) => `<button class="chip" data-hide="${k}" aria-pressed="${!S.hidden[k]}"><i class="sw" style="background:${COL[k]}"></i>${esc(k)} ${counts[k]}</button>`).join('')
+    : `<span>${!D.layout ? 'Layout is off: lines only, as in v0.2.' : 'No document layout found on this page: lines only.'}</span>`;
+  const pg = $('pages');
+  pg.hidden = D.pages.length < 2;
+  pg.innerHTML = D.pages.map((q, i) => `<button data-page="${i}" aria-pressed="${S.page === i}" aria-label="Page ${q.number}"><img src="${q.thumb}" alt="">Page ${q.number}<span class="tag" style="${q.source === 'pdf_text' ? 'background:#DBEAFE;color:#1E40AF' : 'background:#DCFCE7;color:#166534'}">${q.source === 'pdf_text' ? 'Text layer' : 'OCR'}</span></button>`).join('');
+}
+
+function renderPage(){
+  const p = P(), W = p.width, H = p.height;
+  if ($('img').getAttribute('src') !== p.image) $('img').src = p.image;
+  $('svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const sc = $('scroll');
+  // Fit: the page's width, up to 1000 px (or the whole page when it is wider than tall)
+  const fitW = Math.max(200, W >= H ? Math.min(sc.clientWidth - 36, (sc.clientHeight - 36) * W / H) : Math.min(sc.clientWidth - 36, 1000));
+  const w = S.zoom === 2 ? fitW : fitW * ZOOMS[S.zoom];
+  $('page').style.width = Math.round(w) + 'px';
+  drawOverlay();
+}
+
+function drawOverlay(){
+  // build every shape once per view change; hover and selection only restyle them (styleOverlay)
+  const p = P(), W = p.width, H = p.height, svg = [], ov = [];
+  if (regionsShown()) p.regions.forEach((r) => {
+    if (S.hidden[r.label] || r.background) return;
+    const c = COL[r.label] || '#000', [x0,y0,x1,y1] = r.box;
+    svg.push(`<rect data-r="${r.id}" x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" rx="3" fill="transparent" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke" style="cursor:pointer" pointer-events="all"></rect>`);
+    ov.push(`<span class="lab" data-lab="${r.id}" style="left:${x0/W*100}%;top:${y0/H*100}%;background:${c}" hidden></span>`);
+    ov.push(`<span class="num" data-num="${r.id}" style="left:${x0/W*100}%;top:${y0/H*100}%;background:${c}" hidden>${r.order+1}</span>`);
+  });
+  if (linesShown()) p.lines.forEach((l) => {
+    const xs = l.polygon.map((q) => q[0]), ys = l.polygon.map((q) => q[1]);
+    svg.push(`<polygon data-l="${l.id}" points="${l.polygon.map((q) => q.join(',')).join(' ')}" fill="transparent" stroke="${ccol(l.confidence)}" stroke-width="1.5" vector-effect="non-scaling-stroke" style="cursor:pointer" pointer-events="all"></polygon>`);
+    ov.push(`<span class="lnum" data-lnum="${l.id}" style="left:${Math.min(...xs)/W*100}%;top:${(Math.min(...ys)+Math.max(...ys))/2/H*100}%;background:${ccol(l.confidence)}" hidden>${l.order+1}</span>`);
+  });
+  $('svg').innerHTML = svg.join('');
+  $('ov').innerHTML = ov.join('');
+  styleOverlay();
+}
+
+function styleOverlay(){
+  const p = P(), W = p.width, H = p.height;
+  const byR = {}; p.regions.forEach((r) => { byR[r.id] = r; });
+  document.querySelectorAll('#svg rect[data-r]').forEach((e) => {
+    const r = byR[+e.dataset.r], c = COL[r.label] || '#000', act = S.selR === r.id || S.hovR === r.id;
+    const dim = S.review ? 0.25 : (S.selR != null && !act ? 0.4 : 1);
+    e.setAttribute('fill', act ? c + '22' : 'transparent'); e.setAttribute('stroke-width', act ? 3 : 2); e.setAttribute('opacity', dim);
+    const lab = document.querySelector(`[data-lab="${r.id}"]`), num = document.querySelector(`[data-num="${r.id}"]`);
+    const txt = act ? `${r.order+1} ${r.label} ${r.score.toFixed(2)}` : dim < 1 ? '' : S.labels === 'score' ? `${r.order+1} ${r.label} ${r.score.toFixed(2)}` : S.labels === 'type' ? `${r.order+1} ${r.label}` : '';
+    lab.textContent = txt; lab.hidden = !txt || S.review;
+    num.hidden = !(!lab.hidden ? false : S.order && !S.review && dim === 1);
+  });
+  document.querySelectorAll('#svg polygon[data-l]').forEach((e) => {
+    const id = +e.dataset.l, l = p.lines.find((x) => x.id === id), col = ccol(l.confidence);
+    const dim = S.review && (l.confidence == null || l.confidence >= THR), act = S.selL === id || S.hovL === id;
+    e.setAttribute('fill', act ? col + '33' : 'transparent'); e.setAttribute('stroke', dim ? 'transparent' : col); e.setAttribute('stroke-width', act ? 2.5 : 1.5);
+    const n = document.querySelector(`[data-lnum="${id}"]`);
+    n.hidden = !(S.order && !dim && (!layoutOn() || S.show !== 'regions'));
+  });
+  const lid = S.selL != null ? S.selL : S.hovL, tip = $('tip');
+  const l = lid != null && linesShown() ? p.lines.find((x) => x.id === lid) : null;
+  if (l) {
+    const xs = l.polygon.map((q) => q[0]), ys = l.polygon.map((q) => q[1]);
+    tip.innerHTML = `<b>Line ${l.order+1} · ${l.confidence == null ? 'PDF text layer' : 'confidence ' + l.confidence.toFixed(2)}</b>${esc(l.text)}`;
+    tip.style.left = Math.min(Math.min(...xs)/W*100, 70) + '%'; tip.style.top = `calc(${Math.max(...ys)/H*100}% + 6px)`; tip.hidden = false;
+  } else tip.hidden = true;
+}
+
+function renderSide(){
+  const p = P(), conf = p.lines.map((l) => l.confidence), real = conf.filter((c) => c != null);
+  const check = real.filter((c) => c < THR).length;
+  $('stats').innerHTML = `<div><b>${p.regions.length}</b><span>regions</span></div><div><b>${p.lines.length}</b><span>lines</span></div><div><b style="color:var(--mid)">${check}</b><span>to check</span></div><div><b>${p.seconds.toFixed(1)} s</b><span>on CPU</span></div>`;
+  const avg = real.length ? (real.reduce((a, b) => a + b, 0) / real.length).toFixed(2) : null;
+  $('steps').innerHTML = [['1','Lines found', p.lines.length, 'line detector'], ['2','Lines read', p.source === 'pdf_text' ? 'exact' : (avg ? 'avg ' + avg : '–'), p.source === 'pdf_text' ? 'PDF text layer' : 'reader + confidence'], ['3','Regions', D.layout ? p.regions.length : 'off', 'layout detector'], ['4','Blocks', p.blocks.length, 'Markdown + JSON']]
+    .map(([n, a, b, c]) => `<li><small><i>${n}</i> ${a}</small><b>${b}</b><em>${c}</em></li>`).join('');
+  $('notes').innerHTML = (p.notices || []).map((n) => `<div class="note ${n.kind}"><b>${n.kind === 'warn' ? '!' : 'i'}</b><span>${esc(n.text)}</span></div>`).join('');
+  const tabs = [['doc','Document'],['data','Data'],['regions','Regions'],['text','Text'],['json','JSON']];
+  $('tabs').innerHTML = tabs.map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${n}</button>`).join('');
+  $('pane').innerHTML = ({doc: docHTML, data: dataHTML, regions: regionsHTML, text: textHTML, json: jsonHTML})[S.tab]();
+  applyHL();
+}
+
+const spanLine = (l) => `<span class="ln ${ccls(l.confidence)}" data-l="${l.id}">${esc(l.text)}</span>`;
+function badgeFor(b){
+  if (b.region == null) return '';
+  const r = P().regions.find((x) => x.id === b.region), c = COL[r ? r.label : 'paragraph'];
+  return `<button class="badge" data-r="${b.region}" aria-label="Show region ${r ? r.order+1 : ''} on the page" style="color:${c};border-color:${c}66;background:${c}14">${r ? r.order+1 : ''}</button>`;
+}
+function blockHTML(b){
+  const L = b.lines || [];
+  switch (b.kind) {
+    case 'title': return `<h2>${L.map(spanLine).join(' ')}</h2>`;
+    case 'heading': return `<h3>${L.map(spanLine).join(' ')}</h3>`;
+    case 'list_item': return `<p style="display:flex;gap:8px"><span aria-hidden="true">•</span><span>${L.map((l, i) => spanLine(i ? l : Object.assign({}, l, {text: l.text.replace(/^[-\u2013\u2022\u25cf\u25aa\u25e6\u00b7*]\s*/, '')}))).join('<br>')}</span></p>`;
+    case 'caption': case 'footnote': return `<p class="it">${L.map(spanLine).join('<br>')}</p>`;
+    case 'header': case 'footer': return `<p class="small">${L.map(spanLine).join('<br>')}</p>`;
+    case 'formula': return `<div class="formula">${L.map(spanLine).join('<br>')}</div>`;
+    case 'placeholder': return `<span class="ph">[${esc(b.label)}]</span>`;
+    case 'fields': return `<div class="fg">${b.pairs.map((q) => `<span class="k"><span class="ln ${ccls(q.key_confidence)}" data-l="${q.key_line}">${esc(q.key)}</span></span><span><span class="ln ${ccls(q.value_confidence)}" data-l="${q.value_line}">${esc(q.value)}</span></span>`).join('')}</div>`;
+    case 'table': {
+      const g = b.grid; if (!g.length) return '';
+      const cell = (c) => `<span class="${ccls(c.confidence)}">${esc(c.text)}</span>`;
+      return `<div style="overflow-x:auto"><table class="t"><thead><tr>${g[0].map((c) => `<th scope="col">${cell(c)}</th>`).join('')}</tr></thead><tbody>${g.slice(1).map((r) => `<tr>${r.map((c) => `<td>${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }
+    default: return `<p>${L.map(spanLine).join('<br>')}</p>`;
+  }
+}
+function docHTML(){
+  const p = P();
+  if (!p.blocks.length) return '<p class="empty">No text found on this page.</p>';
+  return `<p class="hint">${layoutOn() ? 'Markdown, rendered. Numbers are the reading order: click one to find it on the page.' : 'Lines grouped into paragraphs in reading order.'}</p>` +
+    p.blocks.map((b) => `<div class="blk" data-br="${b.region == null ? '' : b.region}">${badgeFor(b)}<div class="bt">${blockHTML(b)}</div></div>`).join('') +
+    '<p class="hint" style="margin-top:10px"><span class="lowc">Yellow</span> = check (0.5–0.9), <span class="badc">red</span> = likely wrong (under 0.5).</p>';
+}
+function allFields(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'fields' && b.pairs.forEach((q) => out.push([q.key, q.value, p.number, q.key_confidence, q.value_confidence])))); return out; }
+function allTables(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b, i) => b.kind === 'table' && out.push({p: p.number, grid: b.grid.map((r) => r.map((c) => c.text)), i}))); return out; }
+function dataHTML(){
+  const F = allFields(), T = allTables();
+  return '<p class="hint">Fields and tables from every page, ready to copy or download.</p>' +
+    `<h3 style="margin:0 0 6px;font-size:14px">Fields <span style="color:var(--muted);font-weight:500">${F.length}</span></h3>` +
+    (F.length ? `<table class="t"><thead><tr><th scope="col" style="width:44%">Key</th><th scope="col" style="width:44%">Value</th><th scope="col" style="width:12%">Page</th></tr></thead><tbody>${F.map((f) => `<tr><td><span class="${ccls(f[3])}">${esc(f[0])}</span></td><td><span class="${ccls(f[4])}">${esc(f[1])}</span></td><td>${f[2]}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No form fields found.</p>') +
+    `<h3 style="margin:14px 0 6px;font-size:14px">Tables <span style="color:var(--muted);font-weight:500">${T.length}</span></h3>` +
+    (T.length ? T.map((t, k) => `<div class="tb"><div><b>Page ${t.p}, table ${k+1}</b><br><span style="color:var(--muted);font-size:12px">${t.grid.length} rows × ${t.grid[0].length} columns · ${esc(t.grid[0].join(' · ').slice(0, 60))}</span></div><button class="btn" data-csv="${k}">CSV</button></div>`).join('') : '<p class="empty">No tables found.</p>') +
+    (F.length ? '<p style="margin-top:10px"><button class="btn" data-csv="fields">Fields as CSV</button></p>' : '');
+}
+function regionsHTML(){
+  const p = P();
+  if (!p.regions.length) return `<p class="empty">${D.layout ? 'No layout regions on this page.' : 'Layout is off.'}</p>`;
+  return '<p class="hint">Regions on this page in reading order. Hover to find one; click to see its lines.</p>' + p.regions.filter((r) => !r.background).map((r) => {
+    const c = COL[r.label], ls = r.lines.map((i) => p.lines.find((l) => l.id === i)).filter(Boolean);
+    const low = ls.filter((l) => l.confidence != null && l.confidence < THR), bad = low.filter((l) => l.confidence < 0.5);
+    const pv = ls.length ? ls.slice(0, 2).map((l) => l.text).join('  ·  ') : `(${r.label}, no text)`;
+    return `<div class="rc" data-rc="${r.id}"><button data-r="${r.id}" aria-expanded="${S.selR === r.id}"><span class="rh"><span class="sq" style="background:${c}">${r.order+1}</span><b style="font-size:13px">${esc(r.label)}</b><span class="score"><span><i style="width:${Math.round(r.score*100)}%;background:${c}"></i></span>${r.score.toFixed(2)}</span></span><span class="pv">${esc(pv)}</span>${low.length ? `<span class="wn">${bad.length ? bad.length + ' likely wrong, ' + (low.length - bad.length) + ' to check' : low.length + ' to check'}</span>` : ''}</button>` +
+      (S.selR === r.id && ls.length ? `<div class="rl">${ls.map((l) => `<div><span>${esc(l.text)}</span><span style="font-size:12px;font-weight:600;color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></div>`).join('')}</div>` : '') + '</div>';
+  }).join('');
+}
+function textHTML(){
+  const p = P();
+  if (!p.lines.length) return '<p class="empty">No lines found.</p>';
+  return '<p class="hint">Every line the line detector found, in reading order, with its confidence. Click one to find it on the page.</p>' +
+    p.lines.map((l) => `<button class="tr ${l.confidence == null ? '' : l.confidence < 0.5 ? 'bad' : l.confidence < THR ? 'low' : ''}" data-l="${l.id}"><span class="k">${l.order+1}</span><span class="x">${esc(l.text)}</span><span class="c" style="color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></button>`).join('');
+}
+function jsonHTML(){
+  const p = P(), r = S.selR != null ? p.regions.find((x) => x.id === S.selR) : null;
+  const obj = r ? Object.assign({}, r, {lines: r.lines.map((i) => p.lines.find((l) => l.id === i))}) : p.json;
+  let t = JSON.stringify(obj, null, 1); if (t.length > 120000) t = t.slice(0, 120000) + '\n… (download .json for the rest)';
+  return `<p class="hint">${r ? 'The selected region.' : 'This page, as nary returns it. Click a box or a card to see one region.'}</p><pre class="js">${esc(t)}</pre>`;
+}
+
+function applyHL(){
+  const rs = S.selR, rh = S.hovR, ls = S.selL, lh = S.hovL;
+  document.querySelectorAll('[data-br]').forEach((e) => { const v = e.dataset.br === '' ? null : +e.dataset.br; e.classList.toggle('sel', v != null && v === rs); e.classList.toggle('hl', v != null && v === rh && v !== rs); });
+  document.querySelectorAll('[data-rc]').forEach((e) => { const v = +e.dataset.rc; e.classList.toggle('sel', v === rs); e.classList.toggle('hl', v === rh && v !== rs); });
+  document.querySelectorAll('#pane [data-l]').forEach((e) => { const v = +e.dataset.l; e.classList.toggle('sel', e.classList.contains('tr') && v === ls); e.classList.toggle('hl', v === lh || (!e.classList.contains('tr') && v === ls)); });
+}
+function scrollTo(sel){ const e = document.querySelector(sel); if (e) e.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); }
+function selectRegion(id){ S.selR = S.selR === id ? null : id; S.selL = null; styleOverlay(); if (S.tab === 'regions' || S.tab === 'json') renderSide(); else applyHL(); if (S.selR != null) scrollTo(`#pane [data-br="${id}"], #pane [data-rc="${id}"]`); }
+function selectLine(id){ S.selL = S.selL === id ? null : id; if (layoutOn() && S.show === 'regions') { S.show = 'both'; renderBar(); drawOverlay(); } else styleOverlay(); applyHL(); if (S.selL != null) scrollTo(`#pane [data-l="${id}"]`); }
+
+function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+const csv = (rows) => '\ufeff' + rows.map((r) => r.map((c) => /[",\n]/.test(c) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(',')).join('\n');
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, a'); if (!t) return;
+  if (t.dataset.show) { S.show = t.dataset.show; renderBar(); drawOverlay(); }
+  else if (t.dataset.hide) { S.hidden[t.dataset.hide] = !S.hidden[t.dataset.hide]; renderBar(); drawOverlay(); }
+  else if (t.dataset.page) { S.page = +t.dataset.page; S.selR = S.selL = S.hovR = S.hovL = null; S.hidden = {}; renderAll(); }
+  else if (t.dataset.tab) { S.tab = t.dataset.tab; renderSide(); }
+  else if (t.dataset.r !== undefined) selectRegion(+t.dataset.r);
+  else if (t.dataset.l !== undefined) selectLine(+t.dataset.l);
+  else if (t.dataset.dl) { const k = t.dataset.dl; download(`${D.name}.${k}`, D.exports[k], k === 'json' ? 'application/json' : 'text/plain;charset=utf-8'); }
+  else if (t.dataset.csv) { if (t.dataset.csv === 'fields') download(`${D.name}.fields.csv`, csv([['key','value','page']].concat(allFields().map((f) => [f[0], f[1], String(f[2])]))), 'text/csv;charset=utf-8'); else { const tb = allTables()[+t.dataset.csv]; download(`${D.name}.p${tb.p}.table${+t.dataset.csv + 1}.csv`, csv(tb.grid), 'text/csv;charset=utf-8'); } }
+  else if (t.id === 'copy') { navigator.clipboard.writeText(D.exports.md).then(() => toast('Markdown copied'), () => toast('Copy is blocked here: use Download .md')); }
+  else if (t.id === 'order') { S.order = !S.order; renderBar(); styleOverlay(); }
+  else if (t.id === 'review') { S.review = !S.review; renderBar(); styleOverlay(); }
+  else if (t.id === 'zin') { if (S.zoom < ZOOMS.length - 1) S.zoom++; renderBar(); renderPage(); }
+  else if (t.id === 'zout') { if (S.zoom > 0) S.zoom--; renderBar(); renderPage(); }
+});
+$('svg').addEventListener('click', (e) => { const el = e.target; if (el.dataset.l !== undefined) selectLine(+el.dataset.l); else if (el.dataset.r !== undefined) selectRegion(+el.dataset.r); });
+function hover(e, on){ const el = e.target.closest ? e.target.closest('[data-r],[data-l],[data-rc],[data-br]') : null; if (!el) return;
+  const r = el.dataset.r !== undefined ? +el.dataset.r : el.dataset.rc !== undefined ? +el.dataset.rc : (el.dataset.br ? +el.dataset.br : null), l = el.dataset.l !== undefined ? +el.dataset.l : null;
+  if (l != null) { S.hovL = on ? l : null; } else if (r != null) { S.hovR = on ? r : null; } else return;
+  styleOverlay(); applyHL(); }
+document.addEventListener('mouseover', (e) => hover(e, true));
+document.addEventListener('mouseout', (e) => hover(e, false));
+$('labels').addEventListener('change', (e) => { S.labels = e.target.value; styleOverlay(); });
+$('report').href = D.report;
+window.addEventListener('resize', () => { if (S.zoom === 2) renderPage(); });
+function renderAll(){ renderBar(); renderPage(); renderSide(); }
+
+renderAll();
+})();
+</script>
+</body>
+</html>

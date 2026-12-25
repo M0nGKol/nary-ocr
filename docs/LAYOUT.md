@@ -138,9 +138,12 @@ next to the line reader, then:
 1. `clean`: regions of the same label overlapping by 70% of the smaller box are merged (one region
    found twice).
 2. `grow_tables`: a table box takes in the lines in its rows (left and right, up to half its width
-   away, repeated as it grows) and the lines within one line height above or below it; lines outside
-   every region and paragraphs / list items of at most two lines can be taken in; dotted separators
-   stop it. The receipt's Price-column table grew to the whole item table.
+   away, repeated as it grows), the lines within one line height below it or sticking out of its
+   bottom edge, and above it only lines of no region (or lines mostly inside its top edge), so a title
+   or caption above a table stays out. Lines outside every region and one-line paragraphs / list
+   items can be taken in (an item's extra lines); a whole paragraph under a table stays out, and
+   dotted separators stop it. The receipt's Price-column table grew to the whole item table; the
+   score-sheet example's last row, cut by the detector's box, is taken in.
 3. `attach`: each line goes to the region covering at least half of it (the smaller region on a tie);
    regions are ordered by their first line in the reading order; a region without lines (picture,
    stamp) goes before the first line below its top.

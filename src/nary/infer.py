@@ -117,7 +117,8 @@ class Reader:
         return [r["text"] for r in self.read_scored(images, modality, batch)]
 
     def read_scored(self, images, modality: str = "print", batch: int = 32, rotate: float | None = None) -> list[dict]:
-        """Per line {"text", "confidence", "scores", "reread", "modality", "rotation"}.
+        """Per line {"text", "confidence", "scores", "reread", "modality", "rotation", "tries"}; tries:
+        every read made of the line ({"modality", "rotation", "text", "confidence"}), the kept one included.
         reread: the 2x-wide read was kept. modality="auto": every line is read as print and as scene,
         and the more confident read is kept (twice the reading time). rotate=R: a crop more than R
         times as tall as it is wide is also read turned 90 degrees both ways (vertical text, a photo
@@ -136,14 +137,18 @@ class Reader:
                                  (i, 270, cv2.rotate(g, cv2.ROTATE_90_COUNTERCLOCKWISE))]
         mods = AUTO_MODALITIES if modality == "auto" else (modality,)
         best: list = [None] * len(gray)
+        tries: list[list[dict]] = [[] for _ in gray]
         for m in mods:
             res = self._read([to_height(v) for _, _, v in variants], m, batch)
             for (i, angle, _), r in zip(variants, res):
                 r["modality"], r["rotation"] = m, angle
+                tries[i].append({"modality": m, "rotation": angle, "text": r["text"], "confidence": r["confidence"]})
                 cur = best[i]
                 gain = ROTATE_GAIN if angle and (cur is None or not cur["rotation"]) else 0.0
                 if cur is None or r["confidence"] > cur["confidence"] + gain:
                     best[i] = r
+        for i, r in enumerate(best):
+            r["tries"] = tries[i]
         return best
 
     def _read(self, gray: list, modality: str, batch: int) -> list[dict]:
