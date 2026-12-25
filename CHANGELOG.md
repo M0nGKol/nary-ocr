@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.3.0b1 (December 2026): layout preview (beta)
+
+A beta: the layout detector is new and has not been scored on real Khmer pages yet (that comes with
+v0.3.0, on 100 hand-labelled real pages). The reader and the line detector are the same as v0.2.3, and
+without `layout` the output is the same as v0.2.3.
+
+- New layout detector (`nary.layoutdet`, 2.5M parameters, 9.8 MB ONNX, about 0.15 s per A4 page on 2
+  CPU threads): finds a page's regions with 17 labels (title, heading, paragraph, list item, table,
+  formula, header, footer, form key and value, caption, footnote, picture, figure, stamp, signature,
+  ornament). Trained in two runs: DocLayNet (IBM, English, people-labelled), then Nary's rendered
+  Khmer pages (official letters, school sheets, receipts, forms, columns, tables, worksheets) with
+  some DocLayNet. Scores: DocLayNet validation (1,000 pages) mAP@0.5 54.1% (paragraph 89%, table 87%,
+  list item 84%, heading 73%); rendered Khmer validation pages 99.2% (these look like the training
+  pages, so this number is too kind).
+- `layout=True` (`nary page.jpg --layout`, `nary.read_page(..., layout=True)`): each page also gets
+  `regions` (label, box, score, reading order, line ids), each line its `region`, and `to_markdown()`
+  writes headings (`#`, `##`), list items, tables as Markdown tables (rows and columns from the line
+  positions), "Key : value" fields as `**Key:** value`, captions in italics and pictures, stamps and
+  signatures as placeholders. The text is the same with and without layout.
+- Clean-up around the detector (`nary.structure`): boxes of the same label found twice are merged; a
+  table found around one column (a receipt's prices) is widened to the lines in its rows and the
+  item lines under them; dotted separator lines are left out of the Markdown; on photos, short text
+  outside the document (keyboard keys, desk labels) is left out of the Markdown (it stays in the lines).
+- Space: a "Layout (preview)" checkbox draws the regions and fills the Markdown tab with the structure.
+- Known weak spots: photos and receipts (no photos in the layout training data yet), captions (30%
+  AP), pictures (56%), DocLayNet-style page headers and footers (46% and 60%; Khmer pages use
+  "header" for the ministry block). A photo-augmented retrain and v0.3.0's real-page scores come next.
+
 ## v0.2.3 (December 2026): maths symbols and better confidence
 
 New reader; the detectors are unchanged and the code changes are small.

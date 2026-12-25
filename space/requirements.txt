@@ -1,1 +1,1 @@
-nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr@v0.2.3
+nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr@v0.3.0b1

@@ -136,3 +136,54 @@ def test_rendered_conversion(tmp_path):
     assert cv2.imread(page["image"], cv2.IMREAD_GRAYSCALE).shape == (1000, 700)
     ld.pack(tmp_path / "out", tmp_path / "tars")
     assert [p.name for p in (tmp_path / "tars").iterdir()] == ["train-000.tar"]
+
+
+def test_fix_receipt_makes_one_table_and_no_formula():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("layout_data", Path(__file__).parents[1] / "scripts/layout_data.py")
+    ld = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ld)
+    texts = ["ហាង", "ទូរស័ព្ទ៖ 089", "Iced Latte", "x1 9,000៛", "បាយ", "x3 24,000៛", "សរុប", "33,000៛ ($8.05)",
+             "អត្រាប្តូរប្រាក់ 1$ = 4,100៛", "សូមអរគុណ"]
+    lines = [{"text": t} for t in texts]
+    regs = [{"id": 0, "label": "header", "polygon": rect(0, 0, 100, 10), "lines": [0]},
+            {"id": 1, "label": "paragraph", "polygon": rect(0, 10, 100, 20), "lines": [1]},
+            {"id": 2, "label": "paragraph", "polygon": rect(0, 20, 100, 30), "lines": [2, 3]},
+            {"id": 3, "label": "paragraph", "polygon": rect(0, 30, 100, 40), "lines": [4, 5]},
+            {"id": 4, "label": "paragraph", "polygon": rect(0, 40, 100, 50), "lines": [6, 7]},
+            {"id": 5, "label": "formula", "polygon": rect(0, 50, 100, 60), "lines": [8]},
+            {"id": 6, "label": "paragraph", "polygon": rect(0, 60, 100, 70), "lines": [9]}]
+    out, changes = ld.fix_receipt(regs, lines)
+    assert [r["label"] for r in out] == ["header", "paragraph", "table", "paragraph", "paragraph"]
+    table = out[2]
+    assert table["lines"] == [2, 3, 4, 5, 6, 7] and table["rows"] == [[2, 3], [4, 5], [6, 7]]
+    assert table["polygon"][0] == [0, 20] and table["polygon"][2] == [100, 50]
+    assert changes == 4 and [r["id"] for r in out] == list(range(5))
+    assert ld.fix_receipt(out, lines)[1] == 0          # a second run changes nothing
+
+
+def test_labelme_import(tmp_path):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("layout_data", Path(__file__).parents[1] / "scripts/layout_data.py")
+    ld = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ld)
+    src = tmp_path / "dev"
+    src.mkdir()
+    cv2.imwrite(str(src / "receipt-001.jpg"), np.full((2000, 1000), 230, np.uint8))
+    shapes = [{"label": "header", "points": [[100, 50], [900, 150]], "shape_type": "rectangle", "group_id": None},
+              {"label": "form_key", "points": [[100, 200], [400, 250]], "shape_type": "rectangle", "group_id": 1},
+              {"label": "form_value", "points": [[500, 200], [900, 250]], "shape_type": "rectangle", "group_id": 1},
+              {"label": "table", "points": [[100, 300], [900, 900]], "shape_type": "rectangle", "group_id": None},
+              {"label": "price", "points": [[0, 0], [10, 10]], "shape_type": "rectangle", "group_id": None}]
+    (src / "receipt-001.json").write_text(json.dumps({"imagePath": "receipt-001.jpg", "shapes": shapes}))
+    (src / "receipt-001.table1.csv").write_text("a,b\n1,2\n")
+    rep = ld.labelme(src, tmp_path / "out" / "dev")
+    assert rep["pages"] == 1 and rep["regions"] == {"header": 1, "form_key": 1, "form_value": 1, "table": 1}
+    assert rep["problems"] == ["receipt-001.json: unknown label 'price'"]
+    page = json.loads((tmp_path / "out/dev/layout.jsonl").read_text().splitlines()[0])
+    assert page["height"] == 1024 and page["layout"] == "receipt"
+    assert [r["order"] for r in page["regions"]] == [0, 1, 2, 3]
+    assert page["fields"] == [{"group": 1, "form_key": 1, "form_value": 2}]
+    assert page["regions"][3]["table_truth"]["format"] == "csv"

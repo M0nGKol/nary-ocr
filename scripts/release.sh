@@ -27,6 +27,10 @@ if [ -n "$READER_DIR" ]; then
   grep -q '"calibration"' "$READER_DIR/nary.json" || { echo "$READER_DIR/nary.json has no calibration (scripts/calibrate.py fit --write)"; exit 1; }
 fi
 PHOTO_DET="${PHOTO_DETECTOR:-}"   # set PHOTO_DETECTOR=<onnx folder> to upload a photo detector as detector_photo/
+LAYOUT_DIR="${LAYOUT:-}"          # set LAYOUT=<onnx folder> to upload a layout detector as layout/
+if [ -n "$LAYOUT_DIR" ]; then
+  for f in layout.onnx layout.json; do [ -f "$LAYOUT_DIR/$f" ] || { echo "$LAYOUT_DIR/$f missing"; exit 1; }; done
+fi
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first (git status is not clean)"; exit 1; }
 if grep -rIlE "hf_[A-Za-z0-9]{30,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}" \
      --exclude-dir=.git --exclude-dir=.venv --exclude-dir=data --exclude-dir=outputs . ; then
@@ -66,6 +70,10 @@ fi
 if [ -n "$PHOTO_DET" ] && [ -f "$PHOTO_DET/detect.onnx" ]; then
   hf upload "$MODEL" "$PHOTO_DET" detector_photo --include detect.onnx detect.json \
     --commit-message "Photo detector for $TAG"
+fi
+if [ -n "$LAYOUT_DIR" ]; then
+  hf upload "$MODEL" "$LAYOUT_DIR" layout --include layout.onnx layout.json \
+    --commit-message "Layout detector for $TAG"
 fi
 hf upload "$SPACE" space . --repo-type space --commit-message "Nary $TAG"
 

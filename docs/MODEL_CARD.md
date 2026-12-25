@@ -7,12 +7,14 @@ tags: [ocr, khmer, onnx, cpu, ctc, text-recognition, text-detection, document-ai
 datasets: [Nary-ocr/nary-synth]
 ---
 
-# Nary OCR Small (v0.2.3: page reader)
+# Nary OCR Small (v0.3.0 beta: page reader + layout preview)
 
 A small Khmer OCR model trained from scratch that runs on a laptop CPU. v0.2 reads **whole pages**:
 it finds every text line, puts the lines in reading order, reads them, and gives each line a
 calibrated confidence. v0.1 read single cropped lines only. v0.2.3 adds a reader that reads maths
-symbols (x², H₂O, ①, ±, ≤, →, Greek letters) and gives better-calibrated confidence.
+symbols (x², H₂O, ①, ±, ≤, →, Greek letters) and gives better-calibrated confidence. **v0.3.0 beta
+adds a layout detector as a preview** (`layout/`): regions such as titles, tables and form fields, and
+structured Markdown. It is not yet scored on real Khmer pages; the reader and line detector are v0.2.3's.
 
 - **Pages:** KHOB Level 1 (government letters) **4.26% page CER** in reading order, 96.5% of lines found;
   KhmerEduDoc test_setB 6.02%, test_setA 14.49%.
@@ -31,6 +33,7 @@ nary letter.jpg --format md                  # paragraphs as blocks
 nary report.pdf --pages 1-3 --format json --out results/
 nary sign.jpg --modality scene               # print | scene | handwriting
 nary line.png --lines                        # one cropped line per image (the v0.1 mode)
+nary receipt.jpg --layout --format md        # v0.3 beta: headings, tables, key: value fields (preview)
 ```
 
 ```python
@@ -40,6 +43,7 @@ print(page.to_text())
 for line in page.lines:                      # {id, polygon, text, confidence, order}
     print(round(line["confidence"], 2), line["text"])
 pages = nary.read_pdf("report.pdf")          # Khmer text layers are used as they are
+page = nary.read_page("receipt.jpg", layout=True)   # v0.3 beta: page.regions, structured to_markdown()
 ```
 
 ## What it does
@@ -124,6 +128,21 @@ measured for v0.2.0, the v0.2.3 reader is 1% larger):
 | Newspapers | 800x1070 | 30 | 0.65 s | 2.53 s | 10% / 1% / 88% |
 | Phone photos | 3468x4624 | 17 | 0.43 s | 1.66 s | 76% / 0% / 23% |
 
+## Layout detector (v0.3.0 beta, preview)
+
+`layout/layout.onnx` (2.5M parameters, 9.8 MB): CenterNet-style (heat, size and offset maps at stride
+4) on the line detector's backbone, 17 labels, about 0.15 s per A4 page on 2 CPU threads. Used only
+with `layout=True`. Scores (mAP@0.5, the mean AP over labels present):
+
+| Validation set | Pages | mAP@0.5 | Notes |
+|---|---|---|---|
+| DocLayNet validation (English reports, papers, manuals) | 1,000 | 54.1% | paragraph 89%, table 87%, list item 84%, heading 73%, picture 56%, footer 60%, header 46%, caption 32% |
+| Nary rendered Khmer pages | 300 | 99.2% | look like the training pages: too kind |
+
+Real Khmer pages (60 dev, 40 locked test, hand-labelled) are scored for v0.3.0. On a phone photo of a
+receipt the detector found the title, address block, fields and totals but only part of the item
+table, which the clean-up widened (docs/LAYOUT.md); photos are its weakest area.
+
 ## Model
 
 - **Detector:** 1.2M parameters, grey input, 3x7 depthwise kernels, shrink-and-grow text kernels
@@ -152,6 +171,9 @@ worksheet and symbol lines (STIX Two and DejaVu fonts for the symbols).
 
 Detector: Nary's own rendered pages (khmer-renderer) and Darayut/khmer-textline-dataset v1 and v2 (MIT).
 
+Layout detector (v0.3 beta): DocLayNet v1.2 (IBM, CDLA-Permissive-1.0; every third training page) and
+Nary's own rendered Khmer pages with region labels (6,000; the renderer code is private).
+
 Test sets, never used for training or for choosing settings: KHOB (EKYC Solutions with Prudential
 Life Assurance Cambodia and Paragon International University) and KhmerEduDoc test_setA/test_setB.
 
@@ -169,8 +191,9 @@ wild_khmer, and to every dataset author listed above.
   about 79% of labelled lines in KHOB phone photos (it was trained on documents). Use it on photos with
   care; a photo detector is planned for v0.4.
 - Night photos (13% line CER) and free handwriting (Thareah, 23%) are still the reader's weakest areas.
-- **Tables** come out as rows of cells in reading order, without table structure; layout (headings,
-  table cells, form fields) is planned for v0.3.
+- **Tables** come out as rows of cells in reading order without `layout`. With `layout=True` (beta)
+  tables get rows and columns from line positions, but no merged cells, and the layout detector can
+  miss a table or a field, above all in photos; it is not yet scored on real Khmer pages.
 - **Maths:** symbols are read as Unicode (x², H₂O, ①, ±, ≤, →); the layout of formulas (fractions,
   roots over several characters, matrices) is not. LaTeX output is planned with document parsing.
 - **Legacy-font PDFs** are read from the image; converting Limon/ABC text layers is planned.

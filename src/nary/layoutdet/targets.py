@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .model import STRIDE
-
+STRIDE = 4              # one output cell per 4 x 4 input pixels (heat, size and offset maps)
 ALPHA = 0.54
 MIN_SIDE = 4.0          # px: boxes smaller than this on a side are dropped from training
 

@@ -88,3 +88,74 @@ python -m nary.layoutdet.train trainer=cpu data.max_pages=8 data.batch_size=4 da
 
 Checked on 21 Dec 2026: 8 rendered pages, 400 steps at long side 512, EMA 0.5, scored on the same
 pages: mAP@0.5 100%, recall 98%. The pipeline learns; real numbers come from Colab.
+
+## Results (25 Dec 2026)
+
+`layout_pre`: DocLayNet only, 20,000 steps on an L4 (bf16, batch 16). Validation (400 DocLayNet pages)
+at step 18,000: mAP@0.5 57.6% (paragraph 88%, table 84%, list item 82%, header 73%, picture 71%,
+footer 71%, heading 70%, caption 30%).
+
+`layout_small`: from `layout_pre/best.ckpt`, 12,000 steps on DocLayNet (0.3) and rendered Khmer pages
+(0.7). Steps 0-9,000 on an L4; 9,000-12,000 resumed from the Hub `last.ckpt` on a T4 (`trainer=l4
+trainer.precision=16-mixed trainer.compile=false data.batch_size=8 data.val_batch_size=4`: the T4 has
+no bf16 and 16 GB). Final ONNX model (`Nary-ocr/nary-ocr-ckpt:layout_small/onnx`, 9.8 MB, the same as
+torch to 1.4e-7), 168 ms per A4 page on 2 Colab CPU threads:
+
+| Label | DocLayNet val (1,000 pages) | Rendered val (300 pages) |
+|---|---|---|
+| title | 1.1% (17 regions) | 100.0% |
+| heading | 72.7% | 100.0% |
+| paragraph | 89.1% | 99.8% |
+| list_item | 84.4% | 99.6% |
+| table | 87.2% | 100.0% |
+| formula | - | 100.0% |
+| header | 46.1% | 99.6% |
+| footer | 60.2% | 100.0% |
+| form_key / form_value | - | 100.0% / 100.0% |
+| caption | 31.6% | - |
+| footnote | 12.4% (17 regions) | - |
+| picture | 56.2% | - |
+| stamp / signature / ornament | - | 100.0% / 100.0% / 91.0% |
+| **mAP@0.5** | **54.1%** | **99.2%** |
+
+Reading: the Khmer labels are learnt (rendered pages, but these look like the training pages, so
+99% is too kind). DocLayNet header and footer fell from 73% and 71% (`layout_pre`) because Khmer pages
+use "header" for the ministry block and the rendered pages are 70% of training; picture fell from 71%
+to 56% because the rendered pages have no pictures or logos.
+
+First real page (a phone photo of a KOI Thé receipt on a keyboard, 25 Dec): found the logo, the shop
+name, the address block, the field names and values, WALK-IN and the customer name, the totals block
+as a table, the VAT line and the ticket number, and ignored the keyboard except one weak box. It
+missed most of the item table (a box around the Price column only), the Subtotal line and the field
+labels (keys as paragraphs, values as list items), with confidences of 0.3-0.7. Cause: no photos and
+no receipts like this in the training data.
+
+## Page structure (v0.3.0 beta): `nary.structure`
+
+`PageReader(layout=True)` runs the layout detector on the page (with red ink kept, so it sees stamps)
+next to the line reader, then:
+
+1. `clean`: regions of the same label overlapping by 70% of the smaller box are merged (one region
+   found twice).
+2. `grow_tables`: a table box takes in the lines in its rows (left and right, up to half its width
+   away, repeated as it grows) and the lines within one line height above or below it; lines outside
+   every region and paragraphs / list items of at most two lines can be taken in; dotted separators
+   stop it. The receipt's Price-column table grew to the whole item table.
+3. `attach`: each line goes to the region covering at least half of it (the smaller region on a tie);
+   regions are ordered by their first line in the reading order; a region without lines (picture,
+   stamp) goes before the first line below its top.
+4. `markdown`: title `#`, heading `##`, list item `- `, table as a Markdown table (rows by position,
+   columns from the row with the most cells), `form_key` + `form_value` and "Key : value" line pairs
+   as `**Key:** value`, caption and footnote in italics, picture / stamp / signature as placeholders.
+   Dotted separators are dropped. Lines outside every region stay, as plain paragraphs. On photos,
+   short lines (12 characters or fewer) outside the main cluster of regions, widened by two line
+   heights, are background (keyboard keys) and left out of the Markdown; regions outside the cluster
+   get `background: true`. Long lines are kept wherever they are.
+
+The text (`to_text()`, the lines) is the same with and without layout. Tests: `tests/test_structure.py`.
+
+Next: photo augmentation for layout training and renderer receipts closer to real ones (bilingual
+two-row headers, "Key : value" columns, item option lines, logos), then a `layout_small` fine-tune;
+scoring on the 60 real dev pages; table cells and merged headers; key-value pairs from the detector's
+form_key / form_value boxes by position.
+

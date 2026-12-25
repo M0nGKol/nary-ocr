@@ -20,8 +20,7 @@ from torch import nn
 
 from ..detect.model import FPN, Backbone, conv_bn, normalize
 from ..layout import LABELS
-
-STRIDE = 4
+from .targets import STRIDE
 SIZES = {
     #          stem, stage channels,        blocks per stage, neck
     "tiny": (16, (24, 48, 96, 160), (1, 2, 3, 1), 48),

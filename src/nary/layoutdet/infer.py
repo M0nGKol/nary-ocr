@@ -172,6 +172,15 @@ def bench(source: str, threads: int | None, long_side: int, runs: int = 5) -> No
     print(f"{source}: A4 page at long side {long_side}, {threads or 'all'} threads: {ms:.0f} ms, {len(found)} regions")
 
 
+
+def _plain(o):
+    """numpy numbers and arrays -> plain Python, for json.dumps."""
+    if hasattr(o, "tolist"):
+        return o.tolist()
+    if hasattr(o, "item"):
+        return o.item()
+    raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -201,7 +210,7 @@ def main() -> None:
     elif a.cmd == "score":
         res = score(a.source, a.pages, a.long_side, a.limit)
         if a.json:
-            a.json.write_text(json.dumps(res, indent=1))
+            a.json.write_text(json.dumps(res, indent=1, default=_plain))
     else:
         det = LayoutDetector(a.source, a.long_side)
         a.out.mkdir(parents=True, exist_ok=True)
@@ -209,7 +218,7 @@ def main() -> None:
             img = cv2.imread(str(p))
             regs = det(img)
             cv2.imwrite(str(a.out / f"{p.stem}_layout.jpg"), draw(img, regs), [cv2.IMWRITE_JPEG_QUALITY, 88])
-            (a.out / f"{p.stem}_layout.json").write_text(json.dumps(regs, ensure_ascii=False, indent=1))
+            (a.out / f"{p.stem}_layout.json").write_text(json.dumps(regs, ensure_ascii=False, indent=1, default=_plain))
             print(f"{p}: {len(regs)} regions -> {a.out}")
 
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nary"
-version = "0.2.3"
+version = "0.3.0b1"
 description = "Nary: a small, CPU-first Khmer OCR model trained from scratch"
 readme = "README.md"
 license = {text = "MIT"}

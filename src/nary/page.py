@@ -41,6 +41,9 @@ READER_REQUIRED = ("nary.json", "vocab.json")   # plus model.int8.onnx, or model
 DETECTOR_REQUIRED, DETECTOR_OPTIONAL = ("detector/detect.onnx",), ("detector/detect.json",)
 # Photos of signs and streets use a detector fine-tuned on photos (v0.2.2); documents keep `detector/`.
 PHOTO_DETECTOR_REQUIRED, PHOTO_DETECTOR_OPTIONAL = ("detector_photo/detect.onnx",), ("detector_photo/detect.json",)
+# v0.3 beta: the layout detector (nary.layoutdet) in layout/, used only with layout=True (preview)
+LAYOUT_REQUIRED, LAYOUT_OPTIONAL = ("layout/layout.onnx",), ("layout/layout.json",)
+LAYOUT_LONG_SIDE = 1024
 PHOTO_MODALITIES = ("scene", "auto")
 # v0.2.2: no photo detector on the Hub yet (detect_photo missed the KHOB Level 2 release bar), so a
 # photo detector is used only when given (`photo_detector=` / `--photo-detector`).
@@ -264,6 +267,7 @@ class Page:
     seconds: float = 0.0
     page_number: int | None = None                     # PDF pages, from 1
     legacy_font_suspect: bool = False
+    regions: list[dict] = field(default_factory=list)  # layout=True: {id, label, score, box, order, lines}
 
     @property
     def text(self) -> str:
@@ -307,6 +311,11 @@ class Page:
         return out
 
     def to_markdown(self) -> str:
+        """Paragraphs as blocks; with layout regions (layout=True) headings, lists, table rows and
+        form fields (nary.structure)."""
+        if self.regions:
+            from .structure import markdown
+            return markdown(self.lines, self.regions)
         return "\n\n".join("\n".join(x["text"] for x in b) for b in self.blocks())
 
 
@@ -365,11 +374,17 @@ class PageReader:
     """Detector + reading order + line reader, loaded once.
 
     Optional second detector: `photo_detector` is used for modalities in PHOTO_MODALITIES (scene,
-    auto). Without it (and with PHOTO_FROM_HUB off) `detector` is used for every modality."""
+    auto). Without it (and with PHOTO_FROM_HUB off) `detector` is used for every modality.
+
+    layout (v0.3 beta, preview): True loads the layout detector from the Hub (layout/), a path uses
+    that layout.onnx (or folder). Each page then also gets `regions`, each line its `region`, and
+    to_markdown() writes headings, lists, table rows and form fields (nary.structure). The text
+    itself is the same as without layout."""
 
     def __init__(self, model: str | Path | None = None, detector: str | Path | None = None, threads: int = 0,
                  int8: bool = True, long_side: int = 1024, repo: str = REPO, red: str | None = None,
-                 photo_detector: str | Path | None = None, photo_long_side: int = PHOTO_LONG_SIDE):
+                 photo_detector: str | Path | None = None, photo_long_side: int = PHOTO_LONG_SIDE,
+                 layout: bool | str | Path = False):
         from .detect.infer import Detector
         from .infer import Reader
         rdir, det = model_paths(model, detector, repo, int8)
@@ -380,6 +395,13 @@ class PageReader:
         self._photo_detector = None
         self._make = lambda path: Detector(str(path), photo_long_side, threads=threads or None)
         self._repo = repo
+        self.layout = None
+        if layout:
+            from .layoutdet.infer import LayoutDetector
+            path = _fetch(repo, LAYOUT_REQUIRED, LAYOUT_OPTIONAL)[0] if layout is True else Path(layout)
+            if path.is_dir():
+                path = path / "layout.onnx"
+            self.layout = LayoutDetector(str(path), LAYOUT_LONG_SIDE, threads=threads or None)
 
     def detector_for(self, modality: str):
         """The detector used for this modality (loads the photo detector on first use)."""
@@ -394,11 +416,16 @@ class PageReader:
         return self._photo_detector
 
     def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None,
-             red: str | None = None) -> Page:
+             red: str | None = None, layout: bool | None = None) -> Page:
         """red: "auto" removes red stamp-like shapes, "drop" all red ink, "keep" nothing; None: this
-        reader's setting, else the modality's default (RED_DEFAULT)."""
+        reader's setting, else the modality's default (RED_DEFAULT). layout: False skips the layout
+        detector for this page (None: use it when the reader has one)."""
         t0 = time.perf_counter()
-        gray = to_gray(image, red=red_for(modality, red or getattr(self, "red", None)))
+        red = red_for(modality, red or getattr(self, "red", None))
+        gray = to_gray(image, red=red)
+        layout = getattr(self, "layout", None) if layout is not False else None
+        # the layout detector sees stamps (it has a stamp label), so it gets the page with red ink kept
+        lgray = (to_gray(image, red="keep") if red != "keep" else gray) if layout is not None else None
         H, W = gray.shape
         ox = oy = 0
         if region is not None:
@@ -407,13 +434,25 @@ class PageReader:
             if x1 - x0 < 8 or y1 - y0 < 8:
                 raise ValueError(f"region {region} is empty or outside the {W}x{H} image")
             gray, ox, oy = gray[y0:y1, x0:x1], x0, y0
+            if lgray is not None:
+                lgray = lgray[y0:y1, x0:x1]
         found = read_lines(self.detector_for(modality), self.reader, gray, modality)
         lines = [{"id": k, "polygon": np.round(ln["polygon"] + [ox, oy], 1).tolist(), "text": ln["text"],
                   "confidence": ln["confidence"], "order": k} for k, ln in enumerate(found)]
-        return Page(width=W, height=H, lines=lines, seconds=round(time.perf_counter() - t0, 3))
+        regions = []
+        if layout is not None:
+            from .structure import attach, clean, grow_tables, main_ids
+            found_regions = [dict(r, box=[r["box"][0] + ox, r["box"][1] + oy, r["box"][2] + ox, r["box"][3] + oy])
+                             for r in layout(lgray)]
+            regions, lines = attach(lines, grow_tables(lines, clean(found_regions)))
+            main = main_ids(lines, regions)          # a lone box on the desk or keyboard around a photo
+            for r in regions:
+                r["background"] = r["id"] not in main
+        return Page(width=W, height=H, lines=lines, regions=regions, seconds=round(time.perf_counter() - t0, 3))
 
     def read_pdf(self, path: str | Path, pages: str | list[int] | None = None, dpi: int = PDF_DPI,
-                 text_layer: str = "auto", modality: str = "print", red: str | None = None) -> list[Page]:
+                 text_layer: str = "auto", modality: str = "print", red: str | None = None,
+                 layout: bool | None = None) -> list[Page]:
         """text_layer: "auto" (use a Khmer text layer when there is one), "never" (always read the
         image) or "always" (use any text layer, even one that looks like a legacy font)."""
         try:
@@ -435,7 +474,7 @@ class PageReader:
                 else:
                     t0 = time.perf_counter()
                     img = pg.render(scale=scale).to_pil()
-                    page = self.read(img, modality, red=red)
+                    page = self.read(img, modality, red=red, layout=layout)
                     page.legacy_font_suspect = legacy
                     page.seconds = round(time.perf_counter() - t0, 3)
                 page.page_number = n
@@ -514,13 +553,16 @@ def _default(**kw) -> PageReader:
 
 
 def read_page(image, modality: str = "print", region=None, model=None, detector=None, threads: int = 0,
-              red: str | None = None) -> Page:
+              red: str | None = None, layout: bool | str = False) -> Page:
     """Read one page image (path, PIL image or numpy array). Models load once and are reused.
-    red="drop" removes red ink (stamps, seals) before reading."""
-    return _default(model=model, detector=detector, threads=threads, red=red).read(image, modality, region)
+    red="drop" removes red ink (stamps, seals) before reading. layout=True (v0.3 beta, preview)
+    adds layout regions and structured Markdown."""
+    return _default(model=model, detector=detector, threads=threads, red=red, layout=layout).read(image, modality, region)
 
 
 def read_pdf(path, pages=None, dpi: int = PDF_DPI, text_layer: str = "auto", model=None, detector=None,
-             threads: int = 0, red: str | None = None) -> list[Page]:
-    """Read a PDF: its Khmer text layer where there is one, otherwise its rendered pages."""
-    return _default(model=model, detector=detector, threads=threads, red=red).read_pdf(path, pages, dpi, text_layer)
+             threads: int = 0, red: str | None = None, layout: bool | str = False) -> list[Page]:
+    """Read a PDF: its Khmer text layer where there is one, otherwise its rendered pages. layout=True
+    (v0.3 beta, preview): regions and structured Markdown for the pages read from the image."""
+    return _default(model=model, detector=detector, threads=threads, red=red,
+                    layout=layout).read_pdf(path, pages, dpi, text_layer)

@@ -49,6 +49,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--red", choices=["auto", "drop", "keep"], default=None,
                     help="red ink before reading: auto removes stamp-like shapes, drop all red, keep none "
                          "(default: auto for documents, keep for --modality scene/handwriting)")
+    ap.add_argument("--layout", nargs="?", const=True, default=False, metavar="ONNX",
+                    help="v0.3 beta (preview): also find layout regions (title, table, form fields, ...) and "
+                         "write structured Markdown; optionally a layout.onnx (default: from the Hub)")
     a = ap.parse_args(argv)
 
     if a.lines:
@@ -62,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
 
     from .page import PageReader
     pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32, red=a.red,
-                    photo_detector=a.photo_detector)
+                    photo_detector=a.photo_detector, layout=a.layout)
     region = tuple(float(v) for v in a.region.split(",")) if a.region else None
     if region is not None and len(region) != 4:
         ap.error("--region needs four numbers: x0,y0,x1,y1")
