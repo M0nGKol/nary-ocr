@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.3.0b5 (December 2026): form fields that match, the result as a document
+
+No new model files: the same reader, line detector and layout detector as v0.3.0b4. Better use of what they find:
+
+- Form fields (`nary.forms`): "Name ...... Sok" found as one line is cut where the field meets its answer and each
+  part is read on its own; answers go to their field by position on the page; an answer or a field name the
+  layout detector missed is taken from the text beside the other half. On 73 rendered forms, receipts and
+  invoices kept aside while writing the rules, 89% of 587 fields come out right (name and answer, small reading
+  mistakes allowed; 51% before) and 81% are right to the letter (47% before).
+- No more lost parts: a letterhead or a form far from the page's main table was taken for background (the rule for
+  keyboards and desks in photos) and left out of the Markdown. Now the page image decides: only text and pictures
+  surrounded by something much darker than the page are background. On 46 real pages 9 text lines are missing
+  from the Markdown, against 212 before (some are numbers in charts).
+- Tables: the found box moves to the table's own drawn lines (`tables.snap`), so a box that is a row or a column off
+  no longer spoils the cells. On the real pages 14 of 16 found tables now get the same rows, columns and merged
+  cells as with hand-labelled boxes (9 before).
+- Space: the result looks like the document. Every text is typed in its place on the page, with tables, dotted lines,
+  pictures, stamps and signatures, next to your own page. Doubtful letters are marked; "Check them" shows each
+  one beside your page's picture and lets you correct it, and the downloads hold the corrections. On a phone the
+  document is shown as text that fits the screen. The upload folds away once a document is read.
+- `blocks()`: the pairs of `fields` also give `key_lines` and `value_lines`.
+
 ## v0.3.0b4 (December 2026): new layout detector, table cells, pictures as files
 
 Still a beta: the reader and the line detector are the same as v0.2.3. The layout detector is new and was

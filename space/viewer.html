@@ -5,370 +5,460 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nary result</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;600;700&family=Noto+Serif+Khmer:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#F6F5F2;--panel:#FFFFFF;--line:#E4E2DD;--line2:#D6D3CD;--ink:#1C1B19;--muted:#5F5B54;--soft:#F1EFEB;--well:#E9E7E2;--accent:#4338CA;--accentbg:#EEF2FF;
---ok:#15803D;--mid:#B45309;--bad:#B91C1C;--pdf:#2563EB;--lowbg:#FEF3C7;--badbg:#FEE2E2;--infobg:#EFF6FF;--infoink:#1E3A8A;--warnbg:#FFFBEB;--warnink:#78350F;--code:#1C1B19;--codeink:#E7E5E0}
-@media (prefers-color-scheme: dark){:root{--bg:#141413;--panel:#1E1D1B;--line:#34322E;--line2:#45423D;--ink:#ECEAE5;--muted:#A8A39A;--soft:#2A2926;--well:#0F0F0E;--accent:#A5B4FC;--accentbg:#25264A;
---ok:#4ADE80;--mid:#FBBF24;--bad:#F87171;--pdf:#60A5FA;--lowbg:#4A3A12;--badbg:#4C1D1D;--infobg:#172554;--infoink:#BFDBFE;--warnbg:#3A2A0E;--warnink:#FDE68A;--code:#0B0B0A;--codeink:#E7E5E0}}
+:root{--bg:#F6F5F2;--panel:#FFFFFF;--line:#E4E2DD;--line2:#C9C5BD;--ink:#1C1B19;--muted:#5F5B54;--soft:#F1EFEB;--on:#FFFFFF;--well:#E3E0DA;--accent:#4338CA;--accentbg:#EEF2FF;--field:#FFFFFF;
+--ok:#15803D;--mid:#B45309;--bad:#B91C1C;--pdf:#2563EB;--infobg:#EFF6FF;--infoink:#1E3A8A;--warnbg:#FFFBEB;--warnink:#78350F}
+@media (prefers-color-scheme: dark){:root{--bg:#141413;--panel:#1E1D1B;--line:#34322E;--line2:#45423D;--ink:#ECEAE5;--muted:#A8A39A;--soft:#2A2926;--on:#45423D;--well:#0F0F0E;--accent:#A5B4FC;--accentbg:#25264A;--field:#141413;
+--ok:#4ADE80;--mid:#FBBF24;--bad:#F87171;--pdf:#60A5FA;--infobg:#172554;--infoink:#BFDBFE;--warnbg:#3A2A0E;--warnink:#FDE68A}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:14px/1.45 Inter,"Noto Sans Khmer","Khmer OS",system-ui,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
-.wrap{display:flex;flex-wrap:wrap;gap:14px;height:100%;padding:2px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;min-width:0}
-.viewer{flex:999 1 520px;height:100%}
-.result{flex:1 1 360px;max-width:520px;height:100%}
-.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.seg{display:flex;background:var(--soft);border-radius:8px;padding:3px}
-.seg button{border:none;background:transparent;border-radius:6px;min-height:32px;padding:0 11px;font-size:13px;font-weight:500;color:var(--muted)}
-.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.btn{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:13px;font-weight:500}
-.btn[aria-pressed=true]{border:2px solid var(--accent);background:var(--accentbg)}
-.btn.warn[aria-pressed=true]{border-color:var(--mid);background:var(--warnbg)}
-select{min-height:32px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13px;padding:0 4px}
-label.sm{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line);min-height:38px;font-size:12px;color:var(--muted)}
-.chip{min-height:26px;padding:0 8px;border-radius:999px;border:1px solid var(--line2);background:var(--panel);font-size:12px;display:flex;align-items:center;gap:5px}
-.chip[aria-pressed=false]{border-style:dashed;color:var(--muted);text-decoration:line-through}
-.sw{width:8px;height:8px;border-radius:2px;display:inline-block}
-.stage{display:flex;flex:1;min-height:0}
-.pages[hidden]{display:none}
-.pages{flex:0 0 84px;border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:8px;overflow:auto}
-.pages button{padding:5px;border-radius:8px;border:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:600}
-.pages button[aria-pressed=true]{border:2px solid var(--accent)}
-.pages img{width:56px;height:auto;border:1px solid var(--line);background:#fff}
-.tag{font-size:10px;font-weight:600;border-radius:4px;padding:1px 4px}
-.scroll{flex:1;min-width:0;overflow:auto;background:var(--well);padding:18px}
-.page{position:relative;margin:0 auto;box-shadow:0 1px 2px rgba(0,0,0,.1),0 8px 24px rgba(0,0,0,.12);background:#fff}
-.page img{display:block;width:100%;height:auto;user-select:none}
-.page svg{position:absolute;inset:0;width:100%;height:100%}
-.ov{position:absolute;inset:0;pointer-events:none}
-.lab{position:absolute;transform:translateY(-100%);height:18px;padding:0 6px;border-radius:3px 3px 3px 0;color:#fff;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap}
-.num{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;color:#fff;font-size:10px;font-weight:700;line-height:18px;text-align:center}
-.lnum{position:absolute;transform:translate(calc(-100% - 3px),-50%);min-width:16px;height:14px;padding:0 3px;border-radius:3px;color:#fff;font-size:9px;font-weight:700;line-height:14px;text-align:center}
-.tip{position:absolute;width:240px;padding:8px 10px;border-radius:8px;background:#1C1B19;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.3);z-index:5;pointer-events:none}
-.tip b{display:block;font-size:11px;color:#D6D3CD;font-weight:600}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);align-items:center}
-.lk{display:inline-block;width:14px;height:8px;border:2px solid;border-radius:2px;margin-right:4px;vertical-align:-1px}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
-.stats div{padding:10px 12px}.stats div+div{border-left:1px solid var(--line)}
-.stats b{display:block;font-size:19px}.stats span{font-size:12px;color:var(--muted)}
-.steps{list-style:none;margin:0;padding:8px 10px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border-bottom:1px solid var(--line)}
-.steps li{display:flex;flex-direction:column;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
-.steps small{font-size:11px;color:var(--muted)}.steps small i{font-style:normal;font-weight:700;color:var(--accent)}
-.steps b{font-size:14px}.steps em{font-style:normal;font-size:10px;color:var(--muted)}
-.note{display:flex;gap:8px;padding:8px 12px;font-size:12px;border-bottom:1px solid var(--line)}
+a{color:var(--accent)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{display:flex;flex-direction:column;gap:12px;height:100%;padding:2px}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.top h2{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}.top p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.seg{display:flex;background:var(--soft);border-radius:10px;padding:3px}
+.seg button{border:none;background:transparent;border-radius:8px;min-height:38px;padding:0 14px;font-size:14px;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--on);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.pgs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.pgs button{min-width:40px;min-height:38px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font-weight:600}
+.pgs button[aria-pressed=true]{background:var(--accentbg);border-color:var(--accent)}
+.note{display:flex;gap:8px;padding:9px 14px;font-size:13px;border-radius:10px}
 .note.info{background:var(--infobg);color:var(--infoink)}.note.warn{background:var(--warnbg);color:var(--warnink)}
-.tabs{display:flex;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.tabs button{border:none;background:transparent;min-height:38px;padding:0 10px;font-size:14px;color:var(--muted);font-weight:500}
-.tabs button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
-.pane{flex:1;overflow:auto;padding:12px 14px}
-.hint{margin:0 0 8px;font-size:12px;color:var(--muted)}
-.blk{display:flex;gap:10px;padding:6px;border-radius:8px}
-.blk.hl{background:var(--soft)}.blk.sel{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accentbg)}
-.badge{flex:0 0 26px;height:26px;border-radius:6px;font-size:12px;font-weight:600;border:1px solid}
-.bt{flex:1;min-width:0}
-.bt h2{margin:0;font-size:18px;line-height:1.4}.bt h3{margin:0;font-size:15px;line-height:1.4}
-.bt p{margin:0;font-size:13px;line-height:1.65}.bt .small{font-size:12px;color:var(--muted)}.bt .it{font-style:italic}
-.bt .formula{font-family:"JetBrains Mono",ui-monospace,monospace;background:var(--soft);border-radius:6px;padding:5px 8px;font-size:13px}
-.ph{display:inline-block;font-size:12px;color:var(--muted);border:1px dashed var(--line2);border-radius:6px;padding:2px 8px}
-.lowc{background:var(--lowbg);border-radius:3px;padding:0 2px}.badc{background:var(--badbg);border-radius:3px;padding:0 2px}
-.us{text-decoration:underline wavy var(--mid) 1px;text-underline-offset:4px;text-decoration-skip-ink:none}.us.b{text-decoration-color:var(--bad)}
-.ln.hl{outline:2px solid var(--accent);border-radius:3px}
-table.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;font-size:13px;border:1px solid var(--line);border-radius:6px}
-.t th,.t td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.t th{background:var(--soft)}.t tbody tr:last-child td{border-bottom:none}
-.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px;font-size:13px}.fg .k{font-weight:600}
-.rc{border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
-.rc.hl{background:var(--soft)}.rc.sel{border:2px solid var(--accent)}
-.rc>button{width:100%;text-align:left;background:transparent;border:none;padding:9px 11px;display:flex;flex-direction:column;gap:4px}
-.rh{display:flex;align-items:center;gap:8px;width:100%}.rh .sq{width:22px;height:22px;border-radius:5px;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
-.score{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.score span{display:block;width:48px;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}.score span i{display:block;height:100%}
-.pv{font-size:13px;color:var(--muted)}.wn{font-size:12px;color:var(--mid)}
-.rl{border-top:1px solid var(--line);padding:6px 11px 9px;font-size:13px}.rl div{display:flex;gap:8px}.rl div span:first-child{flex:1}
-.tr{width:100%;text-align:left;border:none;background:transparent;display:flex;gap:10px;align-items:baseline;padding:4px 6px;border-radius:4px;font-size:13px}
-.tr .k{width:24px;color:var(--muted);font-size:11px}.tr .x{flex:1}.tr .c{font-size:12px;font-weight:600}
-.tr.low{background:var(--warnbg)}.tr.bad{background:var(--badbg)}.tr.hl{background:var(--soft)}.tr.sel{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accentbg)}
-pre.js{margin:0;padding:10px;background:var(--code);color:var(--codeink);border-radius:8px;font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;word-break:break-word}
-.foot{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line);align-items:center}
-.foot .rep{margin-left:auto;border-color:#FCD34D;background:var(--warnbg);color:var(--warnink);font-weight:600;text-decoration:none;display:flex;align-items:center}
-.tb{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13px}.tb div{flex:1}
-.empty{font-size:13px;color:var(--muted);margin:0}
-.toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#1C1B19;color:#fff;padding:6px 12px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s}
+.panes{flex:1;min-height:0;display:flex;gap:16px}
+.card{flex:1 1 0;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-height:56px;padding:0 14px;border-bottom:1px solid var(--line)}
+.bar h3{margin:0;font-size:15px;font-weight:600}
+.acts{display:flex;gap:8px;align-items:center;position:relative;padding:6px 0}
+.btn{min-height:40px;padding:0 13px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px}
+.btn.sq{width:40px;padding:0;justify-content:center}
+.pri{min-height:44px;padding:0 16px;border-radius:8px;border:none;background:#4F46E5;color:#fff;font-size:14px;font-weight:600}
+select{min-height:40px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;padding:0 8px}
+label.sm{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.tabs{display:flex;gap:2px;margin-left:-10px}
+.tabs button{border:none;background:transparent;min-height:55px;padding:0 10px;font-size:15px;color:var(--muted);font-weight:500}
+.tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+.menu{position:absolute;right:0;top:52px;z-index:9;width:230px;padding:6px;border-radius:10px;background:var(--panel);border:1px solid var(--line2);box-shadow:0 12px 32px rgba(0,0,0,.3)}
+.menu button{width:100%;min-height:42px;padding:0 10px;border:none;border-radius:6px;background:transparent;display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.menu button:hover{background:var(--soft)}.menu span+span{color:var(--muted);font-size:13px}
+.well{flex:1;min-height:0;overflow:auto;background:var(--well);padding:18px;position:relative}
+.sheet{position:relative;margin:0 auto;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.12)}
+.sheet>img{display:block;width:100%;height:auto;user-select:none}
+.sheet>svg{position:absolute;inset:0;width:100%;height:100%}
+.lab{position:absolute;transform:translateY(-100%);height:18px;padding:0 6px;border-radius:3px 3px 3px 0;color:#fff;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;pointer-events:none}
+.paper{color:#1C1B19;font-family:"Noto Serif Khmer","Khmer OS Siemreap",serif}
+.paper .x{position:absolute;white-space:pre;line-height:1.35;border-radius:3px;padding:0;margin:0}
+.paper .ans{color:#1E3A8A}
+.paper .dots{position:absolute;height:0;border-top:1.5px dotted #8A857C}
+.paper>canvas{position:absolute}
+.paper canvas.over{mix-blend-mode:multiply;pointer-events:none}
+.paper table{position:absolute;border-collapse:collapse;table-layout:fixed;line-height:1.35}
+.paper td{border:1px solid #6B675F;padding:0 4px;overflow-wrap:anywhere}
+.paper tr:first-child td.h{font-weight:600}
+button.x,button.w{border:none;font-family:inherit;font-size:inherit;font-weight:inherit;color:inherit;text-align:inherit;line-height:inherit}
+button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
+.paper button[data-l]{background:none}.paper mark{background:#FDE68A;color:inherit;border-radius:2px}.paper .low.line{text-decoration:underline #D97706 1.5px;text-underline-offset:0.38em;text-decoration-skip-ink:none}.paper .low:hover{background:#FEF3C7}
+.box .low{background:#FDE68A}
+.paper .act,.paper .low.act{background:#E0E7FF;box-shadow:0 0 0 2px #4F46E5}
+.flow{max-width:640px;margin:0 auto;padding:22px 18px;font-size:16px;line-height:1.75}
+.flow p{margin:0 0 12px}.flow h2{margin:12px 0;font-size:21px;line-height:1.6;text-align:center}.flow h3{margin:14px 0 8px;font-size:17px;line-height:1.6}
+.flow .mid{text-align:center}.flow .it{font-style:italic}.flow .li{display:flex;gap:8px}
+.flow .row{display:flex;gap:12px;padding:8px 0;border-bottom:1px dotted #A8A39A}.flow .row>:first-child{flex:0 0 38%;color:#4B4740}.flow .row>:last-child{flex:1;color:#1E3A8A}
+.flow .none{color:#6B675F;font:14px Inter,sans-serif}
+.flow canvas{max-width:100%;height:auto;display:block;margin:0 auto 12px}
+.flow .tw{overflow-x:auto;margin:0 0 12px}.flow table{border-collapse:collapse;font-size:14px}.flow td{border:1px solid #6B675F;padding:4px 8px}
+.pop{position:absolute;z-index:8;width:330px;max-width:calc(100% - 16px);padding:14px;border-radius:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line2);box-shadow:0 16px 40px rgba(0,0,0,.4);font:14px/1.45 Inter,"Noto Sans Khmer",sans-serif;display:flex;flex-direction:column;gap:10px}
+.pop.sheeted{position:fixed;left:8px;right:8px;bottom:8px;width:auto;max-width:none}
+.pop .h{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.pop canvas{position:static;width:100%;height:auto;max-height:150px;object-fit:contain;border-radius:6px;background:#fff}
+.pop label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.pop input{min-height:44px;width:100%;padding:0 12px;border-radius:8px;border:1px solid var(--muted);background:var(--field);color:var(--ink);font:16px "Noto Sans Khmer",Inter,sans-serif}
+.pop .b{display:flex;gap:8px}.pop .b .pri{flex:1}
+.pop .btn{min-height:44px}.pop .btn.sq{width:44px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;min-height:60px;padding:7px 14px;border-top:1px solid var(--line)}
+.foot p{margin:0;display:flex;align-items:center;gap:10px}.cnt{background:#FDE68A;color:#1C1B19;border-radius:4px;padding:2px 8px;font-weight:700}
+.foot div{display:flex;align-items:center;gap:12px}
+.plain{max-width:860px;margin:0 auto}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;margin-bottom:14px}
+.box table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.6}
+.box th,.box td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+.box thead th{font-size:13px;color:var(--muted);font-weight:600}.box tbody th{font-weight:500;color:var(--muted);width:40%}.box tr:last-child>*{border-bottom:none}
+.box .low{color:#1C1B19;border-radius:3px;padding:1px 4px}
+.sub{display:flex;align-items:center;justify-content:space-between;margin:2px 0 8px}.sub h4{margin:0;font-size:14px}
+.tr{width:100%;text-align:left;border:none;background:transparent;display:flex;gap:12px;align-items:baseline;padding:6px 8px;border-radius:6px;font-size:15px;line-height:1.7}
+.tr:hover{background:var(--soft)}.tr .k{flex:0 0 26px;color:var(--muted);font-size:12px}.tr .v{flex:1}.tr .c{font-size:12px;font-weight:600}
+.us{text-decoration:underline wavy var(--mid) 1px;text-underline-offset:5px;text-decoration-skip-ink:none}
+pre.js{margin:0;font:12px/1.6 ui-monospace,Menlo,"Noto Sans Khmer",monospace;white-space:pre-wrap;word-break:break-word}
+.toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1C1B19;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.on{opacity:1}
 @media (prefers-reduced-motion: reduce){.toast{transition:none}}
+@media (max-width:820px){.seg button{padding:0 10px}.btn .t{display:none}.btn.i{width:40px;padding:0;justify-content:center}.well{padding:10px}}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <section class="card viewer" aria-label="Page viewer">
-    <div class="bar">
-      <div class="seg" role="group" aria-label="Show on the page" id="show"></div>
-      <label class="sm">Labels <select id="labels"><option value="focus">On hover (type + score)</option><option value="type">All: type</option><option value="score">All: type + score</option></select></label>
-      <button class="btn" id="order" aria-pressed="false">1 2 3 Order numbers</button>
-      <button class="btn warn" id="review" aria-pressed="false">Review lines under 0.9</button>
-      <span style="margin-left:auto;display:flex;align-items:center;gap:4px">
-        <button class="btn" id="zout" aria-label="Zoom out">−</button><span id="ztxt" style="width:44px;text-align:center;font-size:13px;color:var(--muted)">Fit</span><button class="btn" id="zin" aria-label="Zoom in">+</button>
-      </span>
-    </div>
-    <div class="chips" id="chips"></div>
-    <div class="stage">
-      <div class="pages" id="pages" role="group" aria-label="Pages" hidden></div>
-      <div class="scroll" id="scroll"><div class="page" id="page"><img id="img" alt=""><svg id="svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg><div class="ov" id="ov"></div><div class="tip" id="tip" role="status" hidden></div></div></div>
-    </div>
-    <div class="legend"><b style="color:var(--ink);font-weight:600">Line confidence</b>
-      <span><i class="lk" style="border-color:var(--ok)"></i>≥ 0.9 likely right</span><span><i class="lk" style="border-color:var(--mid)"></i>0.5–0.9 check</span>
-      <span><i class="lk" style="border-color:var(--bad)"></i>&lt; 0.5 likely wrong</span><span><i class="lk" style="border-color:var(--pdf)"></i>PDF text layer (exact)</span></div>
-  </section>
-  <section class="card result" aria-label="Result">
-    <div class="stats" id="stats"></div>
-    <ol class="steps" id="steps" aria-label="How this page was read"></ol>
-    <div id="notes"></div>
-    <div class="tabs" role="tablist" aria-label="Result views" id="tabs"></div>
-    <div class="pane" id="pane"></div>
-    <div class="foot">
-      <button class="btn" id="copy">Copy Markdown</button><button class="btn" data-dl="md">Download .md</button><button class="btn" data-dl="json">.json</button><button class="btn" data-dl="txt">.txt</button>
-      <a class="btn rep" id="report" target="_blank" rel="noopener">Report a wrong result</a>
-    </div>
-  </section>
+  <div class="top">
+    <div><h2 id="name"></h2><p id="sum"></p></div>
+    <div class="pgs" id="pages" role="group" aria-label="Pages" hidden></div>
+    <div class="seg" id="views" role="group" aria-label="View"></div>
+  </div>
+  <div id="notes" hidden></div>
+  <div class="panes">
+    <section class="card" id="orig" aria-label="Your page">
+      <div class="bar"><h3>Your page</h3>
+        <div class="acts"><label class="sm" id="boxl">Boxes <select id="boxes"><option value="off">Off</option><option value="regions">Regions</option><option value="lines">Lines</option></select></label>
+          <button class="btn sq" id="zout" aria-label="Smaller">−</button><button class="btn sq" id="zin" aria-label="Larger">+</button></div></div>
+      <div class="well" id="wellA"><div class="sheet" id="page"><img id="img" alt="Your page"><svg id="svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" aria-hidden="true"></svg><div id="labs"></div></div></div>
+    </section>
+    <section class="card" id="read" aria-label="Read by Nary">
+      <div class="bar"><div class="tabs" id="tabs" role="group" aria-label="Show the result as"></div>
+        <div class="acts">
+          <button class="btn i" id="copy" aria-label="Copy the text"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></svg><span class="t">Copy</span></button>
+          <button class="btn i" id="dl" aria-label="Download" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5"/><path d="M5 20h14"/></svg><span class="t">Download</span></button>
+          <div class="menu" id="menu" hidden><button data-dl="md"><span>Markdown</span><span>.md</span></button><button data-dl="txt"><span>Plain text</span><span>.txt</span></button><button data-dl="csv"><span>Fields as a table</span><span>.csv</span></button><button data-dl="json"><span>Everything</span><span>.json</span></button></div>
+        </div></div>
+      <div class="well" id="wellB"></div>
+      <div class="foot"><p id="left"></p><div><a id="report" target="_blank" rel="noopener">Report a wrong result</a><button class="pri" id="start">Check them</button></div></div>
+    </section>
+  </div>
 </div>
 <div class="toast" id="toast" role="status"></div>
 <script id="data" type="application/json">__NARY_DATA__</script>
 <script>
 (function(){
 const D = JSON.parse(document.getElementById('data').textContent);
-const COL = {title:'#B42318',heading:'#C2410C',paragraph:'#15803D',list_item:'#0E7490',table:'#7E22CE',formula:'#1D4ED8',header:'#57534E',footer:'#78716C',form_key:'#4338CA',form_value:'#0369A1',caption:'#A16207',footnote:'#4D7C0F',picture:'#BE185D',figure:'#9D174D',stamp:'#DC2626',signature:'#374151',ornament:'#A8A29E'};
-const THR = 0.9, ZOOMS = [0.5,0.75,1,1.5,2,3];
-const S = {page:0, show:'regions', labels:'focus', order:false, review:false, zoom:2, hidden:{}, selR:null, hovR:null, selL:null, hovL:null, tab:'doc'};
+const COL = {title:'#B42318',heading:'#C2410C',paragraph:'#15803D',list_item:'#0E7490',table:'#7E22CE',formula:'#1D4ED8',header:'#57534E',footer:'#78716C',form_key:'#4338CA',form_value:'#0369A1',caption:'#A16207',footnote:'#4D7C0F',picture:'#BE185D',figure:'#9D174D',stamp:'#DC2626',signature:'#374151',ornament:'#78716C'};
+const THR = 0.9, ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3], SERIF = '"Noto Serif Khmer","Khmer OS Siemreap",serif';
+const PICTURES = ['picture', 'figure'], CUT = ['picture', 'figure', 'ornament'], OVER = ['stamp', 'signature'], FILLER = /^[\s.\u2026\u00b7_\-=~*]+$/;
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ccol = (c) => c == null ? cssv('--pdf') : c >= THR ? cssv('--ok') : c >= 0.5 ? cssv('--mid') : cssv('--bad');
-const ccls = (c) => c == null || c >= THR ? '' : c < 0.5 ? 'badc' : 'lowc';
-const fmt = (c) => c == null ? 'text layer' : c.toFixed(2);
+const narrow = () => innerWidth < 820;
+const S = {page: 0, view: narrow() ? 'doc' : 'both', tab: 'doc', boxes: 'off', zoom: 2, sel: null, hov: null};
 const P = () => D.pages[S.page];
-// a line's text with its doubtful spans underlined (offsets count characters, as Python does)
-function mark(l){
-  if (!l.unsure || !l.unsure.length) return esc(l.text);
+const done = {};                                   // "page:line" -> checked by the person
+D.pages.forEach((p, n) => { p.n = n; p.by = {}; p.lines.forEach((l) => { p.by[l.id] = l; }); p.reg = {}; p.regions.forEach((r) => { p.reg[r.id] = r; }); });
+
+const rlabel = (p, l) => l.region == null || !p.reg[l.region] ? null : p.reg[l.region].label;
+const hiddenLine = (p, l) => CUT.includes(rlabel(p, l)) || p.away.includes(l.id);
+const isLow = (p, l) => l.confidence != null && l.confidence < THR && !done[p.n + ':' + l.id] && !FILLER.test(l.text) && !hiddenLine(p, l);
+const open = (p) => p.lines.filter((l) => isLow(p, l));
+const rect = (l) => { const x = l.polygon.map((q) => q[0]), y = l.polygon.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 1800); }
+
+// --- the page as a document: every text where it is on the page, in type ------------------------------
+
+const ctx = document.createElement('canvas').getContext('2d');
+function width(text, weight){ ctx.font = `${weight} 100px ${SERIF}`; return Math.max(1, ctx.measureText(text).width); }
+const trim = (t) => t.replace(/^\s*(?:\u2026|\.{3,})[\s.\u2026]*|[\s.\u2026]*(?:\u2026|\.{3,})\s*$/g, '') || t;   // dots left and right of a text
+const weightOf = (lab) => lab === 'title' ? 700 : lab === 'heading' || lab === 'header' ? 600 : 400;
+
+function place(p){                                 // boxes of lines and regions on an upright sheet
+  const long = p.lines.filter((l) => { const q = l.polygon; return q.length === 4 && q[1][0] - q[0][0] > 4 * Math.abs(q[3][1] - q[0][1]); });
+  const angs = long.map((l) => Math.atan2(l.polygon[1][1] - l.polygon[0][1], l.polygon[1][0] - l.polygon[0][0])).sort((a, b) => a - b);
+  const a = angs.length > 3 ? angs[angs.length >> 1] : 0, turn = Math.abs(a) > 0.012 && Math.abs(a) < 0.5 ? -a : 0;
+  const cx = p.width / 2, cy = p.height / 2, co = Math.cos(turn), si = Math.sin(turn);
+  const rot = (x, y) => [cx + (x - cx) * co - (y - cy) * si, cy + (x - cx) * si + (y - cy) * co];
+  const L = {}, R = {};
+  p.lines.forEach((l) => {
+    if (!turn || l.polygon.length !== 4) { L[l.id] = rect(l); return; }
+    const q = l.polygon, m = rot((q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4);
+    const w = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), h = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]);
+    L[l.id] = [m[0] - w / 2, m[1] - h / 2, m[0] + w / 2, m[1] + h / 2];
+  });
+  p.regions.forEach((r) => {
+    const b = r.box, m = turn ? rot((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) : null;
+    R[r.id] = m ? [m[0] - (b[2] - b[0]) / 2, m[1] - (b[3] - b[1]) / 2, m[0] + (b[2] - b[0]) / 2, m[1] + (b[3] - b[1]) / 2] : b.slice();
+  });
+  return {L, R};
+}
+
+function sizes(p, L){                              // type size of each line (page pixels), alike lines alike
+  const big = (l) => ['title', 'heading', 'header'].includes(rlabel(p, l)), shown = p.lines.filter((l) => l.text.trim() && !FILLER.test(l.text) && !hiddenLine(p, l));
+  const all = shown.map((l) => { const b = L[l.id], h = b[3] - b[1], t = trim(l.text), f = (b[2] - b[0]) / width(t, weightOf(rlabel(p, l))) * 100;
+    return {l, n: Math.min(60, t.length), h, f: Math.min(f, h * 0.8), sure: t.length > 5 && !/\u2026|\.{3}/.test(l.text)}; });
+  const mid = (a) => { a = a.slice().sort((x, y) => x.f - y.f); let n = a.reduce((s, x) => s + x.n, 0) / 2; for (const x of a) { n -= x.n; if (n <= 0) return x.f; } return a.length ? a[0].f : 12; };
+  const sure = all.filter((x) => x.sure), body = mid(sure.filter((x) => !big(x.l)).length > 2 ? sure.filter((x) => !big(x.l)) : sure.length ? sure : all);
+  const k = mid(sure.map((x) => ({f: x.f / x.h, n: x.n})));                       // size for a line height, on this page
+  all.forEach((x) => {                             // a short word or a line with dots: its width says little, go by the body text
+    if (!x.sure) x.f = Math.min(x.f, big(x.l) ? Infinity : x.l.region == null && x.h * k > 1.6 * body ? x.h * k : body * 1.1);
+    else if (rlabel(p, x.l) === 'form_value') x.f = Math.min(x.f, body * 1.2);
+  });
+  all.sort((x, y) => x.f - y.f);
+  const out = {}; let run = [];
+  const flush = () => { const m = mid(run); run.forEach((x) => { out[x.l.id] = Math.min(m, x.sure ? x.f * 1.03 : Infinity); }); run = []; };
+  all.forEach((x) => { if (run.length && x.f > run[0].f * 1.25) flush(); run.push(x); }); if (run.length) flush();
+  return out;
+}
+
+function marked(l){                                // yellow under the doubtful letters only
   const ch = Array.from(l.text); let at = 0, out = '';
-  l.unsure.forEach(([a, b, c]) => { out += esc(ch.slice(at, a).join('')) + `<span class="us${c < 0.5 ? ' b' : ''}" title="${c.toFixed(2)}">${esc(ch.slice(a, b).join(''))}</span>`; at = b; });
+  (l.unsure || []).forEach(([a, b]) => { out += esc(ch.slice(at, a).join('')) + `<mark>${esc(ch.slice(a, b).join(''))}</mark>`; at = b; });
   return out + esc(ch.slice(at).join(''));
 }
-const layoutOn = () => D.layout && P().regions.length > 0;
-function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 1600); }
-
-function regionsShown(){ return layoutOn() && S.show !== 'lines'; }
-function linesShown(){ return !layoutOn() || S.show !== 'regions'; }
-
-function renderBar(){
-  const opts = layoutOn() ? [['regions','Regions'],['lines','Lines'],['both','Both']] : [['lines','Lines']];
-  $('show').innerHTML = opts.map(([k,n]) => `<button data-show="${k}" aria-pressed="${(layoutOn() ? S.show : 'lines') === k}">${n}</button>`).join('');
-  $('labels').value = S.labels; $('labels').disabled = !layoutOn();
-  $('order').setAttribute('aria-pressed', S.order); $('review').setAttribute('aria-pressed', S.review);
-  $('ztxt').textContent = S.zoom === 2 ? 'Fit' : Math.round(ZOOMS[S.zoom] * 100) + '%';
-  const p = P(), counts = {};
-  p.regions.forEach((r) => { counts[r.label] = (counts[r.label] || 0) + 1; });
-  $('chips').innerHTML = layoutOn()
-    ? '<span style="font-weight:600;color:var(--ink)">Region types</span>' + Object.keys(counts).map((k) => `<button class="chip" data-hide="${k}" aria-pressed="${!S.hidden[k]}"><i class="sw" style="background:${COL[k]}"></i>${esc(k)} ${counts[k]}</button>`).join('')
-    : `<span>${!D.layout ? 'Layout is off: lines only, as in v0.2.' : 'No document layout found on this page: lines only.'}</span>`;
-  const pg = $('pages');
-  pg.hidden = D.pages.length < 2;
-  pg.innerHTML = D.pages.map((q, i) => `<button data-page="${i}" aria-pressed="${S.page === i}" aria-label="Page ${q.number}"><img src="${q.thumb}" alt="">Page ${q.number}<span class="tag" style="${q.source === 'pdf_text' ? 'background:#DBEAFE;color:#1E40AF' : 'background:#DCFCE7;color:#166534'}">${q.source === 'pdf_text' ? 'Text layer' : 'OCR'}</span></button>`).join('');
+function lineHTML(p, l, cls, style, text){
+  const low = isLow(p, l), t = text == null ? l.text : text, k = `${cls}${low ? ' low' : ''}`, sub = l.text.indexOf(t);
+  const u = {text: t, unsure: (l.unsure || []).map(([a, b]) => { const o = Array.from(l.text.slice(0, Math.max(0, sub))).length, n = Array.from(t).length; return [Math.max(0, a - o), Math.min(n, b - o)]; }).filter(([a, b]) => b > a)};
+  return low ? `<button class="${k}${u.unsure.length ? '' : ' line'}" data-l="${l.id}" style="${style}" aria-label="Check: ${esc(t)}">${marked(u)}</button>` : `<span class="${k}" data-l="${l.id}" style="${style}">${esc(t)}</span>`;
 }
-
-function renderPage(){
-  const p = P(), W = p.width, H = p.height;
-  if ($('img').getAttribute('src') !== p.image) $('img').src = p.image;
-  $('svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const sc = $('scroll');
-  // Fit: the page's width, up to 1000 px (or the whole page when it is wider than tall)
-  const fitW = Math.max(200, W >= H ? Math.min(sc.clientWidth - 36, (sc.clientHeight - 36) * W / H) : Math.min(sc.clientWidth - 36, 1000));
-  const w = S.zoom === 2 ? fitW : fitW * ZOOMS[S.zoom];
-  $('page').style.width = Math.round(w) + 'px';
-  drawOverlay();
-}
-
-function drawOverlay(){
-  // build every shape once per view change; hover and selection only restyle them (styleOverlay)
-  const p = P(), W = p.width, H = p.height, svg = [], ov = [];
-  if (regionsShown()) p.regions.forEach((r) => {
-    if (S.hidden[r.label] || r.background) return;
-    const c = COL[r.label] || '#000', [x0,y0,x1,y1] = r.box;
-    svg.push(`<rect data-r="${r.id}" x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" rx="3" fill="transparent" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke" style="cursor:pointer" pointer-events="all"></rect>`);
-    ov.push(`<span class="lab" data-lab="${r.id}" style="left:${x0/W*100}%;top:${y0/H*100}%;background:${c}" hidden></span>`);
-    ov.push(`<span class="num" data-num="${r.id}" style="left:${x0/W*100}%;top:${y0/H*100}%;background:${c}" hidden>${r.order+1}</span>`);
-  });
-  if (linesShown()) p.lines.forEach((l) => {
-    const xs = l.polygon.map((q) => q[0]), ys = l.polygon.map((q) => q[1]);
-    svg.push(`<polygon data-l="${l.id}" points="${l.polygon.map((q) => q.join(',')).join(' ')}" fill="transparent" stroke="${ccol(l.confidence)}" stroke-width="1.5" vector-effect="non-scaling-stroke" style="cursor:pointer" pointer-events="all"></polygon>`);
-    ov.push(`<span class="lnum" data-lnum="${l.id}" style="left:${Math.min(...xs)/W*100}%;top:${(Math.min(...ys)+Math.max(...ys))/2/H*100}%;background:${ccol(l.confidence)}" hidden>${l.order+1}</span>`);
-  });
-  $('svg').innerHTML = svg.join('');
-  $('ov').innerHTML = ov.join('');
-  styleOverlay();
-}
-
-function styleOverlay(){
-  const p = P(), W = p.width, H = p.height;
-  const byR = {}; p.regions.forEach((r) => { byR[r.id] = r; });
-  document.querySelectorAll('#svg rect[data-r]').forEach((e) => {
-    const r = byR[+e.dataset.r], c = COL[r.label] || '#000', act = S.selR === r.id || S.hovR === r.id;
-    const dim = S.review ? 0.25 : (S.selR != null && !act ? 0.4 : 1);
-    e.setAttribute('fill', act ? c + '22' : 'transparent'); e.setAttribute('stroke-width', act ? 3 : 2); e.setAttribute('opacity', dim);
-    const lab = document.querySelector(`[data-lab="${r.id}"]`), num = document.querySelector(`[data-num="${r.id}"]`);
-    const txt = act ? `${r.order+1} ${r.label} ${r.score.toFixed(2)}` : dim < 1 ? '' : S.labels === 'score' ? `${r.order+1} ${r.label} ${r.score.toFixed(2)}` : S.labels === 'type' ? `${r.order+1} ${r.label}` : '';
-    lab.textContent = txt; lab.hidden = !txt || S.review;
-    num.hidden = !(!lab.hidden ? false : S.order && !S.review && dim === 1);
-  });
-  document.querySelectorAll('#svg polygon[data-l]').forEach((e) => {
-    const id = +e.dataset.l, l = p.lines.find((x) => x.id === id), col = ccol(l.confidence);
-    const dim = S.review && (l.confidence == null || l.confidence >= THR), act = S.selL === id || S.hovL === id;
-    e.setAttribute('fill', act ? col + '33' : 'transparent'); e.setAttribute('stroke', dim ? 'transparent' : col); e.setAttribute('stroke-width', act ? 2.5 : 1.5);
-    const n = document.querySelector(`[data-lnum="${id}"]`);
-    n.hidden = !(S.order && !dim && (!layoutOn() || S.show !== 'regions'));
-  });
-  const lid = S.selL != null ? S.selL : S.hovL, tip = $('tip');
-  const l = lid != null && linesShown() ? p.lines.find((x) => x.id === lid) : null;
-  if (l) {
-    const xs = l.polygon.map((q) => q[0]), ys = l.polygon.map((q) => q[1]);
-    tip.innerHTML = `<b>Line ${l.order+1} · ${l.confidence == null ? 'PDF text layer' : 'confidence ' + l.confidence.toFixed(2)}</b>${mark(l)}`;
-    tip.style.left = Math.min(Math.min(...xs)/W*100, 70) + '%'; tip.style.top = `calc(${Math.max(...ys)/H*100}% + 6px)`; tip.hidden = false;
-  } else tip.hidden = true;
-}
-
-function renderSide(){
-  const p = P(), conf = p.lines.map((l) => l.confidence), real = conf.filter((c) => c != null);
-  const check = real.filter((c) => c < THR).length;
-  $('stats').innerHTML = `<div><b>${p.regions.length}</b><span>regions</span></div><div><b>${p.lines.length}</b><span>lines</span></div><div><b style="color:var(--mid)">${check}</b><span>to check</span></div><div><b>${p.seconds.toFixed(1)} s</b><span>on CPU</span></div>`;
-  const avg = real.length ? (real.reduce((a, b) => a + b, 0) / real.length).toFixed(2) : null;
-  $('steps').innerHTML = [['1','Lines found', p.lines.length, 'line detector'], ['2','Lines read', p.source === 'pdf_text' ? 'exact' : (avg ? 'avg ' + avg : '–'), p.source === 'pdf_text' ? 'PDF text layer' : 'reader + confidence'], ['3','Regions', D.layout ? p.regions.length : 'off', 'layout detector'], ['4','Blocks', p.blocks.length, 'Markdown + JSON']]
-    .map(([n, a, b, c]) => `<li><small><i>${n}</i> ${a}</small><b>${b}</b><em>${c}</em></li>`).join('');
-  $('notes').innerHTML = (p.notices || []).map((n) => `<div class="note ${n.kind}"><b>${n.kind === 'warn' ? '!' : 'i'}</b><span>${esc(n.text)}</span></div>`).join('');
-  const tabs = [['doc','Document'],['data','Data'],['regions','Regions'],['text','Text'],['json','JSON']];
-  $('tabs').innerHTML = tabs.map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${n}</button>`).join('');
-  $('pane').innerHTML = ({doc: docHTML, data: dataHTML, regions: regionsHTML, text: textHTML, json: jsonHTML})[S.tab]();
-  applyHL();
-}
-
-// blocks hold copies of the lines (sometimes cut): underline only when the text is the whole line
-const markOf = (l) => { const o = P().lines.find((x) => x.id === l.id); return o && o.text === l.text ? mark(o) : esc(l.text); };
-const spanLine = (l) => `<span class="ln ${ccls(l.confidence)}" data-l="${l.id}">${markOf(l)}</span>`;
-function badgeFor(b){
-  if (b.region == null) return '';
-  const r = P().regions.find((x) => x.id === b.region), c = COL[r ? r.label : 'paragraph'];
-  return `<button class="badge" data-r="${b.region}" aria-label="Show region ${r ? r.order+1 : ''} on the page" style="color:${c};border-color:${c}66;background:${c}14">${r ? r.order+1 : ''}</button>`;
-}
-function blockHTML(b){
-  const L = b.lines || [];
-  switch (b.kind) {
-    case 'title': return `<h2>${L.map(spanLine).join(' ')}</h2>`;
-    case 'heading': return `<h3>${L.map(spanLine).join(' ')}</h3>`;
-    case 'list_item': return `<p style="display:flex;gap:8px"><span aria-hidden="true">•</span><span>${L.map((l, i) => spanLine(i ? l : Object.assign({}, l, {text: l.text.replace(/^[-\u2013\u2022\u25cf\u25aa\u25e6\u00b7*]\s*/, '')}))).join('<br>')}</span></p>`;
-    case 'caption': case 'footnote': return `<p class="it">${L.map(spanLine).join('<br>')}</p>`;
-    case 'header': case 'footer': return `<p class="small">${L.map(spanLine).join('<br>')}</p>`;
-    case 'formula': return `<div class="formula">${L.map(spanLine).join('<br>')}</div>`;
-    case 'placeholder': return `<span class="ph">[${esc(b.label)}]</span>`;
-    case 'fields': return `<div class="fg">${b.pairs.map((q) => `<span class="k"><span class="ln ${ccls(q.key_confidence)}" data-l="${q.key_line}">${esc(q.key)}</span></span><span><span class="ln ${ccls(q.value_confidence)}" data-l="${q.value_line}">${esc(q.value)}</span></span>`).join('')}</div>`;
-    case 'table': {
-      const g = b.grid; if (!g.length) return '';
-      const cell = (c) => `<span class="${ccls(c.confidence)}">${esc(c.text).replace(/\n/g, '<br>')}</span>`;
-      const pick = (v, ok, d) => (ok.includes(v) ? v : d);
-      // merged cells: rowspan / colspan on the first place, the places they cover are marked `covered`
-      const span = (c) => (c.rowspan ? ` rowspan="${+c.rowspan}"` : '') + (c.colspan ? ` colspan="${+c.colspan}"` : '') +
-        ` style="text-align:${pick(c.align, ['center', 'right'], 'left')};vertical-align:${pick(c.valign, ['top', 'bottom'], 'middle')}"`;
-      const row = (r, open, close) => `<tr>${r.filter((c) => !c.covered).map((c) => `<${open}${span(c)}>${cell(c)}</${close}>`).join('')}</tr>`;
-      const h = Math.max(1, ...g[0].map((c) => c.rowspan || 1));
-      return `<div style="overflow-x:auto"><table class="t"><thead>${g.slice(0, h).map((r) => row(r, 'th scope="col"', 'th')).join('')}</thead><tbody>${g.slice(h).map((r) => row(r, 'td', 'td')).join('')}</tbody></table></div>`;
-    }
-    default: return `<p>${L.map(spanLine).join('<br>')}</p>`;
+function cellHTML(p, c){                           // a cell's text, line by line, so that each line can be checked
+  let at = 0, out = '';
+  for (const id of c.lines || []) {
+    const l = p.by[id], t = l ? l.text.trim() : '', i = l ? c.text.indexOf(t, at) : -1;
+    if (i < 0) return esc(c.text).replace(/\n/g, '<br>');
+    out += esc(c.text.slice(at, i)).replace(/\n/g, '<br>') + lineHTML(p, l, 'w', '', t); at = i + t.length;
   }
+  return out + esc(c.text.slice(at)).replace(/\n/g, '<br>');
 }
-function docHTML(){
-  const p = P();
-  if (!p.blocks.length) return '<p class="empty">No text found on this page.</p>';
-  return `<p class="hint">${layoutOn() ? 'Markdown, rendered. Numbers are the reading order: click one to find it on the page.' : 'Lines grouped into paragraphs in reading order.'}</p>` +
-    p.blocks.map((b) => `<div class="blk" data-br="${b.region == null ? '' : b.region}">${badgeFor(b)}<div class="bt">${blockHTML(b)}</div></div>`).join('') +
-    '<p class="hint" style="margin-top:10px"><span class="lowc">Yellow</span> = check (0.5–0.9), <span class="badc">red</span> = likely wrong (under 0.5). <span class="us">Underlined</span> = the characters the reader is least sure of.</p>';
+function crop(p, box, erase, s){                   // a piece of the page; `erase`: boxes whose print is already there as type
+  const im = $('img'), k = im.naturalWidth / p.width, c = document.createElement('canvas');
+  const w = box[2] - box[0], h = box[3] - box[1];
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(im, box[0] * k, box[1] * k, w * k, h * k, 0, 0, c.width, c.height);
+  if (erase) {
+    const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+    let sum = [0, 0, 0], n = 0;
+    for (let i = 0; i < a.length; i += 4 * 7) if (a[i] + a[i + 1] + a[i + 2] > 480) { sum[0] += a[i]; sum[1] += a[i + 1]; sum[2] += a[i + 2]; n++; }
+    const white = sum.map((v) => n ? v / n : 255);
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const i = 4 * (y * c.width + x), px = box[0] + x / k, py = box[1] + y / k, hi = Math.max(a[i], a[i + 1], a[i + 2]), lo = Math.min(a[i], a[i + 1], a[i + 2]);
+      if (hi < 150 && hi - lo < 45 && erase.some((b) => px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3])) { a[i] = a[i + 1] = a[i + 2] = 255; continue; }
+      for (let j = 0; j < 3; j++) a[i + j] = Math.min(255, a[i + j] * 262 / white[j]);     // the paper's own grey away
+    }
+    g.putImageData(d, 0, 0);
+  }
+  return c;
 }
-function allFields(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'fields' && b.pairs.forEach((q) => out.push([q.key, q.value, p.number, q.key_confidence, q.value_confidence])))); return out; }
-function allTables(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b, i) => b.kind === 'table' && out.push({p: p.number, grid: b.grid.map((r) => r.map((c) => c.text.replace(/\n/g, ' '))), i}))); return out; }
-function dataHTML(){
-  const F = allFields(), T = allTables();
-  return '<p class="hint">Fields and tables from every page, ready to copy or download.</p>' +
-    `<h3 style="margin:0 0 6px;font-size:14px">Fields <span style="color:var(--muted);font-weight:500">${F.length}</span></h3>` +
-    (F.length ? `<table class="t"><thead><tr><th scope="col" style="width:44%">Key</th><th scope="col" style="width:44%">Value</th><th scope="col" style="width:12%">Page</th></tr></thead><tbody>${F.map((f) => `<tr><td><span class="${ccls(f[3])}">${esc(f[0])}</span></td><td><span class="${ccls(f[4])}">${esc(f[1])}</span></td><td>${f[2]}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No form fields found.</p>') +
-    `<h3 style="margin:14px 0 6px;font-size:14px">Tables <span style="color:var(--muted);font-weight:500">${T.length}</span></h3>` +
-    (T.length ? T.map((t, k) => `<div class="tb"><div><b>Page ${t.p}, table ${k+1}</b><br><span style="color:var(--muted);font-size:12px">${t.grid.length} rows × ${t.grid[0].length} columns · ${esc(t.grid[0].join(' · ').slice(0, 60))}</span></div><button class="btn" data-csv="${k}">CSV</button></div>`).join('') : '<p class="empty">No tables found.</p>') +
-    (F.length ? '<p style="margin-top:10px"><button class="btn" data-csv="fields">Fields as CSV</button></p>' : '');
+function tableShape(p, r, L, box){                 // column widths and row heights from where the texts are
+  const g = r.grid, n = g.length, m = g[0].length;
+  const edge = (count, axis, spanKey) => {
+    const lo = Array(count).fill(Infinity), hi = Array(count).fill(-Infinity);
+    g.forEach((row, i) => row.forEach((c, j) => { const k = axis ? i : j; if (c.covered || (c[spanKey] || 1) > 1) return; (c.lines || []).forEach((id) => { const b = L[id]; if (b) { lo[k] = Math.min(lo[k], b[axis]); hi[k] = Math.max(hi[k], b[axis + 2]); } }); }));
+    const a = box[axis], z = box[axis + 2], cut = [a];
+    for (let k = 1; k < count; k++) { let u = -Infinity, v = Infinity; for (let i = 0; i < k; i++) u = Math.max(u, hi[i]); for (let i = k; i < count; i++) v = Math.min(v, lo[i]); cut.push(isFinite(u) && isFinite(v) ? (u + v) / 2 : null); }
+    cut.push(z);
+    for (let k = 1; k < count; k++) if (cut[k] == null) { let e = k; while (cut[e] == null) e++; cut[k] = cut[k - 1] + (cut[e] - cut[k - 1]) / (e - k + 1); }
+    for (let k = 1; k <= count; k++) cut[k] = Math.max(cut[k], cut[k - 1] + 0.01 * (z - a));
+    return cut.slice(1).map((v, k) => v - cut[k]);
+  };
+  return {cols: edge(m, 0, 'colspan'), rows: edge(n, 1, 'rowspan')};
 }
-function regionsHTML(){
-  const p = P();
-  if (!p.regions.length) return `<p class="empty">${D.layout ? 'No layout regions on this page.' : 'Layout is off.'}</p>`;
-  return '<p class="hint">Regions on this page in reading order. Hover to find one; click to see its lines.</p>' + p.regions.filter((r) => !r.background).map((r) => {
-    const c = COL[r.label], ls = r.lines.map((i) => p.lines.find((l) => l.id === i)).filter(Boolean);
-    const low = ls.filter((l) => l.confidence != null && l.confidence < THR), bad = low.filter((l) => l.confidence < 0.5);
-    const pv = ls.length ? ls.slice(0, 2).map((l) => l.text).join('  ·  ') : `(${r.label}, no text)`;
-    return `<div class="rc" data-rc="${r.id}"><button data-r="${r.id}" aria-expanded="${S.selR === r.id}"><span class="rh"><span class="sq" style="background:${c}">${r.order+1}</span><b style="font-size:13px">${esc(r.label)}</b><span class="score"><span><i style="width:${Math.round(r.score*100)}%;background:${c}"></i></span>${r.score.toFixed(2)}</span></span><span class="pv">${esc(pv)}</span>${low.length ? `<span class="wn">${bad.length ? bad.length + ' likely wrong, ' + (low.length - bad.length) + ' to check' : low.length + ' to check'}</span>` : ''}</button>` +
-      (S.selR === r.id && ls.length ? `<div class="rl">${ls.map((l) => `<div><span>${mark(l)}</span><span style="font-size:12px;font-weight:600;color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></div>`).join('')}</div>` : '') + '</div>';
-  }).join('');
-}
-function textHTML(){
-  const p = P();
-  if (!p.lines.length) return '<p class="empty">No lines found.</p>';
-  return '<p class="hint">Every line the line detector found, in reading order, with its confidence; the least sure characters are underlined. Click one to find it on the page.</p>' +
-    p.lines.map((l) => `<button class="tr ${l.confidence == null ? '' : l.confidence < 0.5 ? 'bad' : l.confidence < THR ? 'low' : ''}" data-l="${l.id}"><span class="k">${l.order+1}</span><span class="x">${mark(l)}</span><span class="c" style="color:${ccol(l.confidence)}">${fmt(l.confidence)}</span></button>`).join('');
-}
-function jsonHTML(){
-  const p = P(), r = S.selR != null ? p.regions.find((x) => x.id === S.selR) : null;
-  const obj = r ? Object.assign({}, r, {lines: r.lines.map((i) => p.lines.find((l) => l.id === i))}) : p.json;
-  let t = JSON.stringify(obj, null, 1); if (t.length > 120000) t = t.slice(0, 120000) + '\n… (download .json for the rest)';
-  return `<p class="hint">${r ? 'The selected region.' : 'This page, as nary returns it. Click a box or a card to see one region.'}</p><pre class="js">${esc(t)}</pre>`;
+const tdOpen = (c, head, extra) => { const ok = (v, a, d) => (a.includes(v) ? v : d); return `<td${head ? ' class="h"' : ''}${c.rowspan ? ` rowspan="${+c.rowspan}"` : ''}${c.colspan ? ` colspan="${+c.colspan}"` : ''} style="text-align:${ok(c.align, ['center', 'right'], 'left')};vertical-align:${ok(c.valign, ['top', 'bottom'], 'middle')}${extra || ''}">`; };
+
+function paper(){
+  const p = P(), well = $('wellB'), [X0, Y0, X1, Y1] = p.paper, W = X1 - X0, H = Y1 - Y0;
+  const {L, R} = place(p), size = sizes(p, L), sheet = document.createElement('div');
+  const s = sheetWidth(well, W, H) / W, px = (v) => (v * s).toFixed(1) + 'px';
+  sheet.className = 'sheet paper'; sheet.style.cssText = `width:${px(W)};height:${px(H)};overflow:clip`;
+  const at = (b) => `left:${px(b[0] - X0)};top:${px(b[1] - Y0)};width:${px(b[2] - b[0])};height:${px(b[3] - b[1])}`;
+  const tables = {}, out = [], typed = [];
+  p.blocks.forEach((b) => { if (b.kind === 'table' && b.region != null && b.grid.length) tables[b.region] = b.grid; });
+  // dotted leaders, and the place of an answer
+  p.lines.forEach((l) => { if (FILLER.test(l.text) && /[.\u2026]/.test(l.text) && !hiddenLine(p, l)) { const b = L[l.id]; out.push(`<div class="dots" style="left:${px(b[0] - X0)};top:${px(b[3] - 0.22 * (b[3] - b[1]) - Y0)};width:${px(b[2] - b[0])}"></div>`); } });
+  p.regions.forEach((r) => { if (r.label === 'form_value' && !r.background && !r.lines.length) { const b = R[r.id]; out.push(`<div class="dots" style="left:${px(b[0] - X0)};top:${px(b[3] - 0.12 * Math.min(b[3] - b[1], 40) - Y0)};width:${px(b[2] - b[0])}"></div>`); } });
+  p.lines.forEach((l) => {
+    const lab = rlabel(p, l), b = L[l.id];
+    if (!l.text.trim() || FILLER.test(l.text) || hiddenLine(p, l)) return;
+    typed.push(rect(l));
+    if (lab === 'table' && tables[l.region]) return;
+    const mid = Math.abs((b[0] + b[2]) / 2 - p.width / 2) < 0.03 * p.width && (lab === 'title' || lab === 'header' || lab === 'heading' || lab === 'footer');
+    out.push(lineHTML(p, l, 'x' + (lab === 'form_value' ? ' ans' : ''), `left:${px((mid ? (b[0] + b[2]) / 2 : b[0]) - X0)};top:${px((b[1] + b[3]) / 2 - Y0)};transform:translate(${mid ? '-50%' : '0'},-50%);font-size:${px(size[l.id])};font-weight:${weightOf(lab)}`, trim(l.text)));
+  });
+  Object.keys(tables).forEach((id) => {
+    const r = {grid: tables[id]}, box = R[id].slice(), ls = p.lines.filter((l) => l.region === +id).map((l) => size[l.id]).filter(Boolean).sort((a, b) => a - b);
+    const sh = tableShape(p, r, L, box), f = ls.length ? ls[ls.length >> 1] : 14;
+    out.push(`<table data-t="${id}" data-f="${f * s}" data-h="${(box[3] - box[1]) * s}" style="left:${px(box[0] - X0)};top:${px(box[1] - Y0)};width:${px(box[2] - box[0])};font-size:${px(f)}"><colgroup>${sh.cols.map((w) => `<col style="width:${px(w)}">`).join('')}</colgroup><tbody>${r.grid.map((row, i) => `<tr style="height:${px(sh.rows[i])}">${row.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</tbody></table>`);
+  });
+  sheet.innerHTML = out.join('');
+  p.regions.forEach((r) => {
+    if (r.background || !(PICTURES.concat(OVER, 'ornament').includes(r.label))) return;
+    const over = !PICTURES.includes(r.label), c = crop(p, r.box, OVER.includes(r.label) ? typed : over ? [] : null);
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', r.label + ', cut from your page'); if (over) c.className = 'over';
+    c.style.cssText = at(R[r.id]); over ? sheet.append(c) : sheet.prepend(c);
+  });
+  well.replaceChildren(sheet);
+  sheet.querySelectorAll('table[data-t]').forEach((t) => { let f = +t.dataset.f; for (let i = 0; i < 12 && t.offsetHeight > +t.dataset.h * 1.03; i++) { f *= 0.94; t.style.fontSize = f + 'px'; } });
 }
 
-function applyHL(){
-  const rs = S.selR, rh = S.hovR, ls = S.selL, lh = S.hovL;
-  document.querySelectorAll('[data-br]').forEach((e) => { const v = e.dataset.br === '' ? null : +e.dataset.br; e.classList.toggle('sel', v != null && v === rs); e.classList.toggle('hl', v != null && v === rh && v !== rs); });
-  document.querySelectorAll('[data-rc]').forEach((e) => { const v = +e.dataset.rc; e.classList.toggle('sel', v === rs); e.classList.toggle('hl', v === rh && v !== rs); });
-  document.querySelectorAll('#pane [data-l]').forEach((e) => { const v = +e.dataset.l; e.classList.toggle('sel', e.classList.contains('tr') && v === ls); e.classList.toggle('hl', v === lh || (!e.classList.contains('tr') && v === ls)); });
+function flow(){                                   // a phone: the same document as text that fits the screen
+  const p = P(), well = $('wellB'), e = document.createElement('div'); e.className = 'sheet paper flow';
+  const one = (b, sep) => (b.lines || []).filter((x) => p.by[x.id]).map((x) => lineHTML(p, p.by[x.id], 'w', '')).join(sep);
+  const part = (ids, id) => (ids && ids.length ? ids : id == null ? [] : [id]).map((i) => p.by[i]).filter((l) => l && !FILLER.test(l.text)).map((l) => lineHTML(p, l, 'w', '', trim(l.text))).join(' ');
+  const pics = [];
+  e.innerHTML = p.blocks.map((b) => {
+    if (b.kind === 'title') return `<h2>${one(b, ' ')}</h2>`;
+    if (b.kind === 'heading') return `<h3>${one(b, ' ')}</h3>`;
+    if (b.kind === 'header') return `<p class="mid">${one(b, '<br>')}</p>`;
+    if (b.kind === 'list_item') return `<p class="li"><span aria-hidden="true">•</span><span>${one(b, ' ')}</span></p>`;
+    if (b.kind === 'caption' || b.kind === 'footnote') return `<p class="it">${one(b, ' ')}</p>`;
+    if (b.kind === 'fields') return b.pairs.map((q) => `<div class="row"><span>${q.colon ? esc(q.key) : part(q.key_lines, q.key_line)}</span><span>${q.value ? (q.colon ? esc(q.value) : part(q.value_lines, q.value_line)) : '<span class="none">Empty</span>'}</span></div>`).join('');
+    if (b.kind === 'table') return `<div class="tw"><table>${b.grid.map((r, i) => `<tr>${r.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</table></div>`;
+    if ((b.kind === 'placeholder' || PICTURES.includes(b.label)) && p.reg[b.region]) { pics.push(p.reg[b.region]); return '<i data-pic></i>'; }
+    if (b.label === 'ornament') return '';
+    return `<p>${one(b, ' ')}</p>`;
+  }).join('') || '<p>No text found on this page.</p>';
+  e.querySelectorAll('[data-pic]').forEach((x, i) => { const c = crop(p, pics[i].box, null); c.style.width = Math.min(100, (pics[i].box[2] - pics[i].box[0]) / p.width * 110) + '%'; x.replaceWith(c); });
+  well.replaceChildren(e);
 }
-function scrollTo(sel){ const e = document.querySelector(sel); if (e) e.scrollIntoView({block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); }
-function selectRegion(id){ S.selR = S.selR === id ? null : id; S.selL = null; styleOverlay(); if (S.tab === 'regions' || S.tab === 'json') renderSide(); else applyHL(); if (S.selR != null) scrollTo(`#pane [data-br="${id}"], #pane [data-rc="${id}"]`); }
-function selectLine(id){ S.selL = S.selL === id ? null : id; if (layoutOn() && S.show === 'regions') { S.show = 'both'; renderBar(); drawOverlay(); } else styleOverlay(); applyHL(); if (S.selL != null) scrollTo(`#pane [data-l="${id}"]`); }
 
-function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
-const csv = (rows) => '\ufeff' + rows.map((r) => r.map((c) => /[",\n]/.test(c) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(',')).join('\n');
+// --- the other views ----------------------------------------------------------------------------------
+
+const low1 = (c) => c != null && c < THR ? ' class="low"' : '';
+function fieldsOf(){ const o = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'fields' && b.pairs.forEach((q) => o.push([q.key, q.value, p.number, p, q])))); return o; }
+function tablesOf(){ const o = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'table' && b.grid.length && o.push({p, grid: b.grid}))); return o; }
+const doubt = (p, ids) => (ids || []).some((i) => p.by[i] && isLow(p, p.by[i]));
+function data(){
+  const F = fieldsOf(), T = tablesOf(), many = D.pages.length > 1;
+  return `<div class="plain">` + (F.length ? `<div class="sub"><h4>Fields</h4><button class="btn" data-dl="csv">.csv</button></div><div class="box"><table><thead><tr><th scope="col">Field</th><th scope="col">Value</th>${many ? '<th scope="col">Page</th>' : ''}</tr></thead><tbody>` +
+    F.map(([k, v, n, p, q]) => `<tr><th scope="row">${esc(k)}</th><td>${v ? `<span${doubt(p, q.value_lines || [q.value_line]) ? ' class="low"' : ''}>${esc(v)}</span>` : '<span style="color:var(--muted)">Empty</span>'}</td>${many ? `<td>${n}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' : '') +
+    T.map((t, k) => `<div class="sub"><h4>Table ${k + 1}${many ? `, page ${t.p.number}` : ''}</h4><button class="btn" data-csv="${k}">.csv</button></div><div class="box"><table><tbody>${t.grid.map((r) => `<tr>${r.filter((c) => !c.covered).map((c) => `<td${c.rowspan ? ` rowspan="${+c.rowspan}"` : ''}${c.colspan ? ` colspan="${+c.colspan}"` : ''}><span${doubt(t.p, c.lines) ? ' class="low"' : ''}>${esc(c.text).replace(/\n/g, '<br>')}</span></td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('') +
+    (F.length || T.length ? '' : '<p>No form fields or tables found.</p>') + '</div>';
+}
+function mark(l){                                  // the characters the reader is least sure of, underlined
+  if (!l.unsure || !l.unsure.length) return esc(l.text);
+  const ch = Array.from(l.text); let at = 0, out = '';
+  l.unsure.forEach(([a, b]) => { out += esc(ch.slice(at, a).join('')) + `<span class="us">${esc(ch.slice(a, b).join(''))}</span>`; at = b; });
+  return out + esc(ch.slice(at).join(''));
+}
+function text(){ const p = P(); return '<div class="plain">' + (p.lines.map((l) => `<button class="tr" data-l="${l.id}"><span class="k">${l.order + 1}</span><span class="v">${mark(l)}</span><span class="c" style="color:${ccol(l.confidence)}">${l.confidence == null ? 'exact' : l.confidence.toFixed(2)}</span></button>`).join('') || '<p>No lines found.</p>') + '</div>'; }
+function json(){ let t = JSON.stringify(P().json, null, 1); if (t.length > 120000) t = t.slice(0, 120000) + '\n… (download .json for the rest)'; return `<pre class="js">${esc(t)}</pre>`; }
+
+// --- your page ----------------------------------------------------------------------------------------
+
+function sheetWidth(well, w, h){ const room = well.clientWidth - (narrow() ? 20 : 36); return Math.max(220, Math.min(room, w >= h ? 1400 : 1000)) * ZOOMS[S.zoom]; }
+function original(){
+  const p = P(); $('page').style.width = Math.round(sheetWidth($('wellA'), p.width, p.height)) + 'px';
+  $('svg').setAttribute('viewBox', `0 0 ${p.width} ${p.height}`);
+  $('boxl').hidden = false; $('boxes').options[1].hidden = !p.regions.length;
+  overlay();
+}
+function overlay(){
+  const p = P(), id = S.sel != null ? S.sel : S.hov, out = []; let labs = '';
+  const poly = (l, c, f) => `<polygon points="${l.polygon.map((q) => q.join(',')).join(' ')}" fill="${f || 'none'}" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  if (S.boxes === 'regions') p.regions.forEach((r) => { if (r.background) return; const b = r.box, c = COL[r.label] || '#000'; out.push(`<rect x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}" rx="3" fill="none" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke"/>`); labs += `<span class="lab" style="left:${b[0] / p.width * 100}%;top:${b[1] / p.height * 100}%;background:${c}">${esc(r.label)}${r.score == null ? '' : ' ' + r.score.toFixed(2)}</span>`; });
+  if (S.boxes === 'lines') p.lines.forEach((l) => out.push(poly(l, ccol(l.confidence))));
+  if (id != null && p.by[id]) out.push(poly(p.by[id], '#4F46E5', 'rgba(79,70,229,.16)'));
+  $('svg').innerHTML = out.join(''); $('labs').innerHTML = labs;
+}
+function near(p, x, y){ let best = null, a = Infinity; p.lines.forEach((l) => { const b = rect(l), s = (b[2] - b[0]) * (b[3] - b[1]); if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && s < a) { a = s; best = l.id; } }); return best; }
+
+// --- checking doubtful words --------------------------------------------------------------------------
+
+function select(id, keep){
+  S.sel = id; S.hov = null; closePop(); overlay(); highlight();
+  if (id == null) return;
+  const p = P(), l = p.by[id], el = $('wellB').querySelector(`[data-l="${id}"]`), pop = document.createElement('div'), list = open(p), n = list.findIndex((x) => x.id === id);
+  pop.className = 'pop' + (narrow() ? ' sheeted' : ''); pop.id = 'pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Check this text');
+  pop.innerHTML = `<div class="h"><span>On your page</span><span>${n < 0 ? 'Line ' + (l.order + 1) : `${n + 1} of ${list.length}`}</span></div><label>Nary read this<input id="fix" autocomplete="off" spellcheck="false"></label><div class="b"><button class="pri" id="accept">Looks right</button><button class="btn" id="skip"${list.length > 1 || n < 0 ? '' : ' hidden'}>Skip</button><button class="btn sq" id="close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+  const b = rect(l), h = b[3] - b[1], box = [Math.max(0, b[0] - h), Math.max(0, b[1] - 0.25 * h), Math.min(p.width, b[2] + h), Math.min(p.height, b[3] + 0.25 * h)];
+  pop.querySelector('.h').after(crop(p, box, null));
+  const sheet = $('wellB').firstElementChild;
+  if (narrow() || !el || !sheet) { pop.classList.add('sheeted'); document.body.append(pop); }
+  else {
+    sheet.style.overflow = 'visible'; sheet.append(pop);
+    const s = sheet.getBoundingClientRect(), r = el.getBoundingClientRect();
+    pop.style.left = Math.max(4, Math.min(r.left - s.left, s.width - pop.offsetWidth - 4)) + 'px';
+    const under = r.bottom - s.top + 10, over = r.top - s.top - pop.offsetHeight - 10;
+    pop.style.top = (under + pop.offsetHeight > s.height && over > 0 ? over : under) + 'px';
+  }
+  const f = $('fix'); f.value = l.text;
+  f.addEventListener('input', () => { $('accept').textContent = f.value === l.text ? 'Looks right' : 'Save change'; });
+  f.addEventListener('keydown', (e) => { if (e.key === 'Enter') accept(); if (e.key === 'Escape') select(null); });
+  if (!keep) { f.focus({preventScroll: true}); }
+  if (el) (pop.classList.contains('sheeted') ? el : pop).scrollIntoView({block: 'nearest'});
+  const a = $('wellA'), y = (b[1] / p.height) * $('page').offsetHeight; if (S.view === 'both' && (y < a.scrollTop || y > a.scrollTop + a.clientHeight - 60)) a.scrollTop = y - a.clientHeight / 3;
+}
+function closePop(){ const e = $('pop'); if (e) { const s = e.parentElement; e.remove(); if (s && s.classList.contains('sheet')) s.style.overflow = ''; } }
+function next(id){ const p = P(), ids = p.lines.filter((l) => l.id === id || isLow(p, l)).map((l) => l.id), at = ids.indexOf(id), rest = ids.slice(at + 1).concat(ids.slice(0, at)); return rest.length ? rest[0] : null; }
+function accept(){
+  const p = P(), id = S.sel, v = $('fix').value.trim(), l = p.by[id];
+  if (v && v !== l.text) change(p, l, v);
+  done[p.n + ':' + id] = true;
+  const n = next(id); S.sel = null; closePop(); side(); overlay();
+  if (n != null) select(n); else toast('All checked on this page');
+}
+function change(p, l, v){                          // the new text everywhere: lines, blocks, fields, tables, downloads
+  const old = l.text, o = old.trim(), sw = (t) => t.includes(o) ? t.replace(o, () => v) : t;
+  l.text = v; l.unsure = [];
+  p.blocks.forEach((b) => {
+    (b.lines || []).forEach((x) => { if (x.id === l.id) x.text = sw(x.text); });
+    (b.pairs || []).forEach((q) => { if ((q.key_lines || [q.key_line]).includes(l.id)) q.key = sw(q.key); if ((q.value_lines || [q.value_line]).includes(l.id)) q.value = sw(q.value); });
+    (b.grid || []).forEach((r) => r.forEach((c) => { if ((c.lines || []).includes(l.id)) c.text = sw(c.text); }));
+  });
+  (p.json.lines || []).forEach((x) => { if (x.id === l.id) { x.read = x.read || old; x.text = v; } });
+  const e = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), md = D.md[p.n];
+  D.md[p.n] = md.includes(o) ? md.replace(o, () => v) : md.replace(e(o), () => e(v));
+}
+
+// --- all together -------------------------------------------------------------------------------------
+
+function highlight(){ const id = S.sel != null ? S.sel : S.hov; document.querySelectorAll('#wellB .act').forEach((e) => e.classList.remove('act')); if (id != null && S.tab === 'doc') document.querySelectorAll(`#wellB [data-l="${id}"]`).forEach((e) => e.classList.add('act')); }
+function side(){
+  const p = P(), w = $('wellB'), keep = [w.scrollLeft, w.scrollTop];
+  if (S.view !== 'orig') { if (S.tab === 'doc') (narrow() ? flow : paper)(); else w.innerHTML = ({data, text, json})[S.tab](); }
+  w.scrollLeft = keep[0]; w.scrollTop = keep[1];
+  $('tabs').innerHTML = [['doc', 'Document'], ['data', 'Data'], ['text', 'Text'], ['json', 'JSON']].map(([k, n]) => `<button data-tab="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('');
+  const n = open(p).length, conf = p.lines.some((l) => l.confidence != null);
+  $('left').innerHTML = !p.lines.length ? 'No text found on this page' : !conf ? 'Exact text from the PDF' : n ? `<span class="cnt">${n}</span>${n === 1 ? 'place' : 'places'} to check` : 'Nothing left to check';
+  $('start').hidden = !n; highlight();
+}
+function all(){
+  const p = P(), im = $('img');
+  $('name').textContent = D.name; $('sum').textContent = `${p.lines.length} ${p.lines.length === 1 ? 'line' : 'lines'} read in ${p.seconds.toFixed(1)} s`;
+  $('views').innerHTML = (narrow() ? [['doc', 'Document'], ['orig', 'Your page']] : [['both', 'Side by side'], ['doc', 'Document'], ['orig', 'Your page']]).map(([k, n]) => `<button data-view="${k}" aria-pressed="${S.view === k}">${n}</button>`).join('');
+  $('pages').hidden = D.pages.length < 2; $('pages').innerHTML = '<span>Page</span>' + D.pages.map((q, i) => `<button data-page="${i}" aria-pressed="${S.page === i}">${q.number}</button>`).join('');
+  $('notes').hidden = !(p.notices || []).length; $('notes').innerHTML = (p.notices || []).map((n) => `<div class="note ${n.kind === 'warn' ? 'warn' : 'info'}"><span>${esc(n.text)}</span></div>`).join('');
+  $('orig').hidden = S.view === 'doc'; $('read').hidden = S.view === 'orig';
+  const go = () => { original(); side(); };
+  if (im.getAttribute('src') !== p.image) { im.onload = go; im.src = p.image; } else go();
+}
+function save(name, t, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], {type})); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+const csv = (rows) => '\ufeff' + rows.map((r) => r.map((c) => { c = String(c == null ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
+const MD = () => D.md.join('\n\n---\n\n'), TXT = () => D.pages.map((p) => p.lines.map((l) => l.text).filter(Boolean).join('\n')).join('\n\n');
+function download(k){
+  if (k === 'md') save(D.name + '.md', MD(), 'text/plain;charset=utf-8');
+  if (k === 'txt') save(D.name + '.txt', TXT(), 'text/plain;charset=utf-8');
+  if (k === 'json') save(D.name + '.json', JSON.stringify(D.pages.map((p) => p.json), null, 1), 'application/json');
+  if (k === 'csv') { const F = fieldsOf(); F.length ? save(D.name + '.fields.csv', csv([['field', 'value', 'page']].concat(F.map((f) => f.slice(0, 3)))), 'text/csv;charset=utf-8') : toast('No form fields on these pages'); }
+}
+const menu = (on) => { $('menu').hidden = !on; $('dl').setAttribute('aria-expanded', on); };
 
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('button, a'); if (!t) return;
-  if (t.dataset.show) { S.show = t.dataset.show; renderBar(); drawOverlay(); }
-  else if (t.dataset.hide) { S.hidden[t.dataset.hide] = !S.hidden[t.dataset.hide]; renderBar(); drawOverlay(); }
-  else if (t.dataset.page) { S.page = +t.dataset.page; S.selR = S.selL = S.hovR = S.hovL = null; S.hidden = {}; renderAll(); }
-  else if (t.dataset.tab) { S.tab = t.dataset.tab; renderSide(); }
-  else if (t.dataset.r !== undefined) selectRegion(+t.dataset.r);
-  else if (t.dataset.l !== undefined) selectLine(+t.dataset.l);
-  else if (t.dataset.dl) { const k = t.dataset.dl; download(`${D.name}.${k}`, D.exports[k], k === 'json' ? 'application/json' : 'text/plain;charset=utf-8'); }
-  else if (t.dataset.csv) { if (t.dataset.csv === 'fields') download(`${D.name}.fields.csv`, csv([['key','value','page']].concat(allFields().map((f) => [f[0], f[1], String(f[2])]))), 'text/csv;charset=utf-8'); else { const tb = allTables()[+t.dataset.csv]; download(`${D.name}.p${tb.p}.table${+t.dataset.csv + 1}.csv`, csv(tb.grid), 'text/csv;charset=utf-8'); } }
-  else if (t.id === 'copy') { navigator.clipboard.writeText(D.exports.md).then(() => toast('Markdown copied'), () => toast('Copy is blocked here: use Download .md')); }
-  else if (t.id === 'order') { S.order = !S.order; renderBar(); styleOverlay(); }
-  else if (t.id === 'review') { S.review = !S.review; renderBar(); styleOverlay(); }
-  else if (t.id === 'zin') { if (S.zoom < ZOOMS.length - 1) S.zoom++; renderBar(); renderPage(); }
-  else if (t.id === 'zout') { if (S.zoom > 0) S.zoom--; renderBar(); renderPage(); }
+  const t = e.target.closest('button, [data-l]'); if (!e.target.closest('#dl')) menu(false);
+  if (!t) return; const d = t.dataset;
+  if (d.view) { S.view = d.view; S.sel = null; closePop(); all(); }
+  else if (d.page) { S.page = +d.page; S.sel = S.hov = null; closePop(); $('wellA').scrollTop = $('wellB').scrollTop = 0; all(); }
+  else if (d.tab) { S.tab = d.tab; S.sel = null; closePop(); $('wellB').scrollTop = 0; side(); overlay(); }
+  else if (d.dl) download(d.dl);
+  else if (d.csv) { const x = tablesOf()[+d.csv]; save(`${D.name}.table${+d.csv + 1}.csv`, csv(x.grid.map((r) => r.map((c) => c.text.replace(/\n/g, ' ')))), 'text/csv;charset=utf-8'); }
+  else if (t.id === 'dl') menu($('menu').hidden);
+  else if (t.id === 'copy') { const s = S.tab === 'json' ? JSON.stringify(P().json, null, 1) : S.tab === 'text' ? TXT() : MD(); navigator.clipboard.writeText(s).then(() => toast('Copied'), () => toast('Copying is blocked here: use Download')); }
+  else if (t.id === 'zin' || t.id === 'zout') { S.zoom = Math.max(0, Math.min(ZOOMS.length - 1, S.zoom + (t.id === 'zin' ? 1 : -1))); S.sel = null; closePop(); original(); side(); }
+  else if (t.id === 'start') { S.tab = 'doc'; if (S.view === 'orig') S.view = 'doc'; side(); select(open(P())[0].id); }
+  else if (t.id === 'accept') accept();
+  else if (t.id === 'skip') select(next(S.sel));
+  else if (t.id === 'close') select(null);
+  else if (d.l !== undefined && !e.target.closest('#pop')) { const id = +d.l; if (S.tab === 'doc' && (t.tagName === 'BUTTON' || S.sel != null)) select(id); else if (S.tab === 'text') { S.sel = S.sel === id ? null : id; overlay(); } }
 });
-$('svg').addEventListener('click', (e) => { const el = e.target; if (el.dataset.l !== undefined) selectLine(+el.dataset.l); else if (el.dataset.r !== undefined) selectRegion(+el.dataset.r); });
-function hover(e, on){ const el = e.target.closest ? e.target.closest('[data-r],[data-l],[data-rc],[data-br]') : null; if (!el) return;
-  const r = el.dataset.r !== undefined ? +el.dataset.r : el.dataset.rc !== undefined ? +el.dataset.rc : (el.dataset.br ? +el.dataset.br : null), l = el.dataset.l !== undefined ? +el.dataset.l : null;
-  if (l != null) { S.hovL = on ? l : null; } else if (r != null) { S.hovR = on ? r : null; } else return;
-  styleOverlay(); applyHL(); }
-document.addEventListener('mouseover', (e) => hover(e, true));
-document.addEventListener('mouseout', (e) => hover(e, false));
-$('labels').addEventListener('change', (e) => { S.labels = e.target.value; styleOverlay(); });
+$('page').addEventListener('click', (e) => { const p = P(), r = $('page').getBoundingClientRect(), id = near(p, (e.clientX - r.left) / r.width * p.width, (e.clientY - r.top) / r.height * p.height); if (id != null && S.view === 'both' && S.tab === 'doc' && !hiddenLine(p, p.by[id])) select(id); });
+$('page').addEventListener('mousemove', (e) => { const p = P(), r = $('page').getBoundingClientRect(), id = near(p, (e.clientX - r.left) / r.width * p.width, (e.clientY - r.top) / r.height * p.height); if (id !== S.hov) { S.hov = id; overlay(); highlight(); } });
+$('page').addEventListener('mouseleave', () => { S.hov = null; overlay(); highlight(); });
+$('wellB').addEventListener('mouseover', (e) => { const t = e.target.closest('[data-l]'), id = t ? +t.dataset.l : null; if (id !== S.hov) { S.hov = id; overlay(); highlight(); } });
+$('wellB').addEventListener('mouseleave', () => { S.hov = null; overlay(); highlight(); });
+let lead = null;                                   // the two sheets scroll together
+[['wellA', 'wellB'], ['wellB', 'wellA']].forEach(([a, b]) => { $(a).addEventListener('pointerenter', () => { lead = a; }); $(a).addEventListener('scroll', () => { if (lead !== a || S.view !== 'both' || S.tab !== 'doc') return; const x = $(a), y = $(b); y.scrollTop = x.scrollTop / Math.max(1, x.scrollHeight - x.clientHeight) * (y.scrollHeight - y.clientHeight); y.scrollLeft = x.scrollLeft; }); });
+$('boxes').addEventListener('change', (e) => { S.boxes = e.target.value; overlay(); });
 $('report').href = D.report;
-window.addEventListener('resize', () => { if (S.zoom === 2) renderPage(); });
-function renderAll(){ renderBar(); renderPage(); renderSide(); }
-
-renderAll();
+let wide = !narrow(), timer;
+addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => { if (wide === narrow()) { wide = !wide; S.view = wide ? 'both' : 'doc'; } closePop(); S.sel = null; all(); }, 120); });
+all();
+if (document.fonts && document.fonts.load) Promise.all(['400', '600', '700'].map((w) => document.fonts.load(`${w} 16px "Noto Serif Khmer"`, 'កA1'))).then(() => { if (S.sel == null) side(); }, () => {});
 })();
 </script>
 </body>

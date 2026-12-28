@@ -16,13 +16,12 @@ import cv2
 import numpy as np
 
 from nary.infer import unsure_spans
+from nary.structure import FILLER, line_box, markdown_of
 from nary.structure import blocks as structure_blocks
-from nary.structure import markdown_of
 
 HERE = Path(__file__).parent
 TEMPLATE = (HERE / "viewer.html").read_text(encoding="utf-8")
 IMAGE_SIDE = 1600        # page image long side in the viewer (boxes stay in page pixels)
-THUMB_SIDE = 140
 VIEWER_HEIGHT = 900
 REPORT_URL = "https://github.com/M0nGKol/nary-ocr/issues/new"
 THR = 0.9
@@ -41,6 +40,25 @@ def _plain_blocks(page) -> list[dict]:
     return [{"kind": "paragraph", "region": None,
              "lines": [{"id": x["id"], "text": x["text"], "confidence": x.get("confidence")} for x in b]}
             for b in page.blocks()]
+
+
+def paper_box(rgb: np.ndarray, lines: list[dict], regions: list[dict]) -> list[float]:
+    """The part of the image the document view shows: the whole page, or in a photo of a page on a desk only the
+    page, taken as the area with text and regions plus a margin, when what lies around it is clearly darker."""
+    H, W = rgb.shape[:2]
+    boxes = [line_box(x) for x in lines] + [r["box"] for r in regions if not r.get("background")]
+    if not boxes:
+        return [0, 0, W, H]
+    x0, y0, x1, y1 = (f(b[i] for b in boxes) for i, f in enumerate((min, min, max, max)))
+    m = 0.06 * max(x1 - x0, y1 - y0)
+    x0, y0, x1, y1 = max(0, x0 - m), max(0, y0 - m), min(W, x1 + m), min(H, y1 + m)
+    gray = cv2.resize(cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2GRAY), (256, 256), interpolation=cv2.INTER_AREA).astype(np.float32)
+    a, b, c, d = (int(v) for v in (x0 / W * 256, y0 / H * 256, np.ceil(x1 / W * 256), np.ceil(y1 / H * 256)))
+    out = np.ones((256, 256), bool)
+    out[b:d, a:c] = False
+    if out.mean() < 0.08 or np.median(gray[out]) > 0.85 * np.percentile(gray[b:d, a:c], 70):
+        return [0, 0, W, H]
+    return [round(float(v), 1) for v in (x0, y0, x1, y1)]
 
 
 def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
@@ -63,8 +81,12 @@ def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
     lines = [{"id": x["id"], "order": x["order"], "text": x["text"], "confidence": x.get("confidence"),
               "unsure": x.get("unsure") or [], "polygon": [[round(float(a)), round(float(b))] for a, b in x["polygon"]], "region": x.get("region")}
              for x in sorted(page.lines, key=lambda x: x["order"])]
-    return {"number": number, "source": page.source, "width": page.width, "height": page.height,
-            "seconds": float(page.seconds or 0.0), "image": _jpeg(rgb, IMAGE_SIDE, 82), "thumb": _jpeg(rgb, THUMB_SIDE, 70),
+    shown = {x["id"] for b in bs for x in b["lines"]}
+    shown |= {i for b in bs for q in b.get("pairs", []) for i in (q["key_line"], q["value_line"])}
+    away = [x["id"] for x in lines if regions and x["id"] not in shown and not FILLER.match(x["text"] or "")]   # the desk around a photo
+    return {"number": number, "source": page.source, "away": away,
+            "paper": paper_box(rgb, [x for x in lines if x["id"] not in away], regions), "width": page.width, "height": page.height,
+            "seconds": float(page.seconds or 0.0), "image": _jpeg(rgb, IMAGE_SIDE, 82),
             "lines": lines, "regions": regions, "blocks": bs, "notices": notices, "json": page.to_dict()}
 
 
@@ -80,11 +102,7 @@ def build(pages: list, images: list[np.ndarray], name: str, layout: bool) -> str
         "name": Path(name).stem or "nary",
         "layout": bool(layout),
         "pages": [page_data(p, im, layout, p.page_number or i) for i, (p, im) in enumerate(zip(pages, images), 1)],
-        "exports": {
-            "md": "\n\n---\n\n".join(page_markdown(p, layout) for p in pages),
-            "txt": "\n\n".join(p.to_text() for p in pages),
-            "json": json.dumps([p.to_dict() for p in pages], ensure_ascii=False, indent=1),
-        },
+        "md": [page_markdown(p, layout) for p in pages],
         "report": REPORT_URL + "?title=" + quote("Wrong result on the Space") + "&body=" + quote(
             "What went wrong (and the right text, if you know it):\n\n"
             "Kind of document:\n\nPlease attach the image only if it holds nothing private.\n"),
@@ -100,8 +118,7 @@ EMPTY = (
     'border:1.5px dashed var(--block-border-color,#C9C5BD);border-radius:12px;text-align:center;padding:24px">'
     '<div style="font-size:18px;font-weight:600">Your result shows here</div>'
     '<div style="max-width:440px;opacity:.75">Upload a photo, scan or PDF (or pick a sample) and press <b>Read document</b>. '
-    'You get the page with every line and region marked, the text as Markdown, fields and tables to download, '
-    'and each line\'s confidence.</div></div>')
+    'You get the same page back as text you can copy, search and correct, with its fields and tables ready to download.</div></div>')
 
 
 # --- single lines ---------------------------------------------------------------------------------

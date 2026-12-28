@@ -47,7 +47,7 @@ With `layout=True` (v0.3 beta, preview) a layout detector also finds the page's 
 headings, paragraphs, tables, form fields, stamps, signatures...): `page.regions`, each line's
 `region`, and a structured `page.to_markdown()`. Tables become real cells; a table with merged cells
 is written as HTML inside the Markdown. `images="out/images"` (or `--images`) saves every picture and
-figure as a file. The text is the same, except in tables, where the drawn lines help to read each cell
+figure as a file. The text is the same, except in tables and form fields, where the layout helps to read each part
 ([docs/LAYOUT.md](docs/LAYOUT.md)).
 
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,

@@ -132,7 +132,8 @@ def read_document(file, modality: str, red_choice: str, layout: bool, text_layer
         pages = [reader.read(Image.fromarray(rgb), modality, red=red, layout=layout)]   # PIL: RGB order is explicit
         images = [rgb]
     html = viewer.build(pages, images, Path(path).name, layout)
-    return (html, *offer(page_items(pages, images, modality))) if corrections.ENABLED else html
+    top = gr.update(open=False, label="Read another document")      # the result gets the whole width and height
+    return (html, top, *offer(page_items(pages, images, modality))) if corrections.ENABLED else (html, top)
 
 
 @shown_errors
@@ -256,26 +257,27 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
     gr.HTML(HEADER)
     with gr.Tabs():
         with gr.Tab("Page or PDF"):
-            with gr.Row(equal_height=False):
-                with gr.Column(scale=1, min_width=270):
-                    file = gr.File(label="Photo, scan or PDF", file_types=["image", ".pdf"], type="filepath")
-                    if examples:
-                        gr.Examples(examples, inputs=[file], label="Or try a sample")
-                    lay = gr.Checkbox(value=True, label="Find layout (preview)",
-                                      info="Headings, tables, form fields, stamps and signatures. Untick for lines only, as in v0.2.")
-                    with gr.Accordion("Advanced options", open=False):
-                        mod = gr.Radio(PAGE_KINDS, value="print", label="Kind of text")
-                        red = gr.Radio(RED_CHOICES, value="default", label="Red ink",
-                                       info="Stamps over text are removed on documents; photos keep red text")
-                        tl = gr.Checkbox(value=True, label="Use a PDF's text layer when it has Khmer")
-                        pages = gr.Textbox(value="1-5", label="PDF pages", info=f"For example 1-3,5 (at most {MAX_PAGES})")
-                    go = gr.Button("Read document", variant="primary")
-                    gr.Markdown(f"<small>Files are read on this Space's server and not stored{UNLESS}. The layout model is new and "
-                                "not yet scored on real Khmer pages: expect mistakes on photos and receipts.</small>")
-                with gr.Column(scale=4, min_width=360):
-                    view = gr.HTML(viewer.EMPTY)
-                    fix = correction_panel()
-            go.click(read_document, [file, mod, red, lay, tl, pages], [view, *fix])
+            with gr.Accordion("Read a document", open=True) as top:
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=2, min_width=300):
+                        file = gr.File(label="Photo, scan or PDF", file_types=["image", ".pdf"], type="filepath", height=150)
+                        if examples:
+                            gr.Examples(examples, inputs=[file], label="Or try a sample")
+                    with gr.Column(scale=2, min_width=300):
+                        lay = gr.Checkbox(value=True, label="Find layout (preview)",
+                                          info="Headings, tables, form fields, stamps and signatures. Untick for lines only, as in v0.2.")
+                        with gr.Accordion("Advanced options", open=False):
+                            mod = gr.Radio(PAGE_KINDS, value="print", label="Kind of text")
+                            red = gr.Radio(RED_CHOICES, value="default", label="Red ink",
+                                           info="Stamps over text are removed on documents; photos keep red text")
+                            tl = gr.Checkbox(value=True, label="Use a PDF's text layer when it has Khmer")
+                            pages = gr.Textbox(value="1-5", label="PDF pages", info=f"For example 1-3,5 (at most {MAX_PAGES})")
+                        go = gr.Button("Read document", variant="primary")
+                        gr.Markdown(f"<small>Files are read on this Space's server and not stored{UNLESS}. The layout model is a "
+                                    "beta: on 53 real Khmer pages it scored 49%, and it often misses signatures and form fields.</small>")
+            view = gr.HTML(viewer.EMPTY)
+            fix = correction_panel()
+            go.click(read_document, [file, mod, red, lay, tl, pages], [view, top, *fix])
         with gr.Tab("Single line"):
             gr.Markdown("One line of text per image, as `nary *.png --lines`. Tall crops (vertical signs) are also tried turned 90° each way.")
             with gr.Row(equal_height=False):

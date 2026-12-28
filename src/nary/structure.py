@@ -24,17 +24,20 @@ import re
 
 import numpy as np
 
+from .forms import pairs as form_pairs
 from .tables import cells as find_cells
 
 MERGE_OVERLAP = 0.7     # same-label boxes overlapping this much of the smaller one are one region
 LINE_COVER = 0.5        # a line belongs to the region covering at least this much of its box
 NO_TEXT = ("picture", "figure", "stamp", "signature", "ornament")
 OUTSIDE_MARGIN = 2.0    # line heights: short lines further than this outside the document are background (photos)
+SURE = 0.55             # a region with this score is part of the document wherever it is
 BACKGROUND_CHARS = 12   # ... "short": at most this many characters (keyboard keys, labels on a desk); longer lines stay
 FILLER = re.compile(r"^[\s.\u2026\u00b7_\-=~*]+$")    # dotted or dashed separator lines read as text
 SPECKS = re.compile(r"([0-9\u17e0-\u17e9])\s*(?:\u2026|\.{2,})$")   # a number, then specks read as dots
 BULLET = re.compile(r"^[-\u2013\u2022\u25cf\u25aa\u25e6\u00b7*]\s*")  # a list item's own bullet (we write "- ")
 VALUE_START = re.compile(r"^\s*[:\uff1a]\s*")          # "Store  : IFL" read as two lines
+LEADERS = re.compile(r"^\s*(?:\u2026|\.{3,})[\s.\u2026]*|[\s.\u2026]*(?:\u2026|\.{3,})\s*$")   # dots left and right of an answer
 OVER_TEXT = ("stamp", "signature", "ornament")
 IMAGES = ("picture", "figure")                        # regions that can be saved as image files
 PLACEHOLDER = {"picture": "*[picture]*", "figure": "*[figure]*", "stamp": "*[stamp]*", "signature": "*[signature]*"}
@@ -242,6 +245,9 @@ def _foreground(lines: list[dict], regions: list[dict], margin: float = OUTSIDE_
     y1 = max(b[3] for b in boxes) + margin * h
     keep = set()
     for ln in lines:
+        if ln.get("background") is not None:        # the page reader looked at what is around it (page.around_dark)
+            keep |= set() if ln["background"] else {ln["id"]}
+            continue
         b = line_box(ln)
         inside = b[0] >= x0 and b[2] <= x1 and b[1] >= y0 and b[3] <= y1
         if ln.get("region") in main or inside or len((ln.get("text") or "").strip()) > BACKGROUND_CHARS:
@@ -250,8 +256,10 @@ def _foreground(lines: list[dict], regions: list[dict], margin: float = OUTSIDE_
 
 
 def main_cluster(regions: list[dict], gap: float) -> list[int]:
-    """Ids of the biggest group of regions (by area) whose boxes, widened by `gap`, touch each other:
-    the document; a lone box out on the desk or keyboard is left out."""
+    """Ids of the regions that are the document: the biggest group (by area) whose boxes, widened by `gap`,
+    touch each other, and every other group that looks like a part of it (a letterhead or a form far above a
+    table): two regions or more, or one the layout detector is sure of (SURE). A lone doubtful box out on the
+    desk or keyboard is left out."""
     n = len(regions)
     parent = list(range(n))
 
@@ -270,7 +278,11 @@ def main_cluster(regions: list[dict], gap: float) -> list[int]:
     for i, r in enumerate(regions):
         area[find(i)] = area.get(find(i), 0.0) + _area(r["box"])
     best = max(area, key=area.get)
-    return [regions[i]["id"] for i in range(n) if find(i) == best]
+    groups: dict[int, list[float]] = {}
+    for i, r in enumerate(regions):
+        groups.setdefault(find(i), []).append(1.0 if r.get("score") is None else float(r["score"]))
+    keep = {g for g, s in groups.items() if g == best or max(s) >= SURE or (len(s) > 1 and sum(s) / len(s) >= 0.7 * SURE)}
+    return [regions[i]["id"] for i in range(n) if find(i) in keep]
 
 
 def main_ids(lines: list[dict], regions: list[dict]) -> set:
@@ -455,8 +467,10 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
     lines = [x for x in lines if x["id"] in keep]
     value_of = {k: v for v, k in pairs.items()}    # key line id -> value line id
     by_id = {x["id"]: x for x in lines}
-    regions = [r for r in regions if not r["lines"] and r["id"] in main_ids(lines, regions) or
-               any(i in keep for i in r["lines"])]
+    main = main_ids(lines, regions)
+    regions = [r for r in regions if (not r["lines"] and r["id"] in main or any(i in keep for i in r["lines"]))
+               and not (r.get("background") and r["label"] in IMAGES)]
+    lines = [x for x in lines if x.get("region") is None or any(x["region"] == r["id"] for r in regions)]
     info = {r["id"]: r for r in regions}
     us = units(lines, regions)
     us = [(label, [x for x in members if x["id"] not in pairs], rid) for label, members, rid in us]
@@ -467,6 +481,12 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
         return {"key": k["text"].strip(), "value": vt.strip() if colon else vt, "key_confidence": k.get("confidence"),
                 "value_confidence": v.get("confidence") if v else None, "key_line": k["id"],
                 "value_line": v["id"] if v else None, "colon": colon}
+
+    # field names and answers found by the layout detector, joined by their place on the page
+    text_of = {rid: members for _, members, rid in us if rid is not None}
+    answers = {key: [v for v in vals if v in text_of] for key, vals in form_pairs(regions).items() if key in text_of}
+    used = {v for vals in answers.values() for v in vals}
+    us = [u for u in us if u[2] is None or u[2] not in used]
 
     k = 0
     while k < len(us):
@@ -494,19 +514,20 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
             grid = table_grid(members, info[rid].get("cells") if rid is not None else None)
             out.append({"kind": "table", "region": rid, "lines": [_ln(x) for x in members], "grid": grid})
         elif label == "form_key":
-            nxt = us[k + 1] if k + 1 < len(us) else None
-            if nxt and nxt[0] == "form_value" and nxt[1]:
-                v = nxt[1]
+            v = [x for r in answers.get(rid, []) for x in text_of[r]]
+            if v:
                 out.append({"kind": "fields", "region": rid, "lines": [_ln(x) for x in members + v],
-                            "pairs": [dict(pair({"text": " ".join(x["text"] for x in members), "id": members[0]["id"],
+                            "pairs": [dict(pair({"text": LEADERS.sub("", " ".join(x["text"] for x in members)), "id": members[0]["id"],
                                                  "confidence": min((x.get("confidence") or 1) for x in members)},
-                                                {"text": " ".join(x["text"] for x in v), "id": v[0]["id"],
-                                                 "confidence": min((x.get("confidence") or 1) for x in v)}, False))]})
-                k += 2
+                                                {"text": LEADERS.sub("", " ".join(x["text"] for x in v)), "id": v[0]["id"],
+                                                 "confidence": min((x.get("confidence") or 1) for x in v)}, False),
+                                           value_lines=[x["id"] for x in v], key_lines=[x["id"] for x in members])]})
+                k += 1
                 continue
             out.append({"kind": "fields", "region": rid, "lines": [_ln(x) for x in members],
-                        "pairs": [pair({"text": " ".join(x["text"] for x in members), "id": members[0]["id"],
-                                        "confidence": members[0].get("confidence")}, None, False)]})
+                        "pairs": [dict(pair({"text": LEADERS.sub("", " ".join(x["text"] for x in members)), "id": members[0]["id"],
+                                             "confidence": members[0].get("confidence")}, None, False),
+                                        value_lines=[], key_lines=[x["id"] for x in members])]})
         elif label in ("title", "heading", "list_item", "caption", "footnote"):
             out.append({"kind": label, "region": rid, "lines": [_ln(x) for x in members]})
         else:                                       # paragraph, header, footer, form_value, formula, text in pictures

@@ -14,7 +14,8 @@ it finds every text line, puts the lines in reading order, reads them, and gives
 calibrated confidence. v0.1 read single cropped lines only. v0.2.3 adds a reader that reads maths
 symbols (x², H₂O, ①, ±, ≤, →, Greek letters) and gives better-calibrated confidence. **v0.3.0 beta
 adds a layout detector as a preview** (`layout/`): regions such as titles, tables and form fields, and
-structured Markdown. It is not yet scored on real Khmer pages; the reader and line detector are v0.2.3's.
+structured Markdown. On 53 real Khmer pages it reaches 49.1% mAP@0.5 (see below), so it stays a beta; the
+reader and line detector are v0.2.3's.
 
 - **Pages:** KHOB Level 1 (government letters) **4.26% page CER** in reading order, 96.5% of lines found;
   KhmerEduDoc test_setB 6.02%, test_setA 14.49%.

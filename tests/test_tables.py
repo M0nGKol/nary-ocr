@@ -99,3 +99,19 @@ def test_a_short_box_grows_and_a_missed_cell_is_found():
     assert missed(lines, box, img) == []
     left = missed([x for x in lines if x["id"] != 5], box, img)       # "2" was never detected
     assert len(left) == 1 and 255 < left[0][:, 0].min() < 266 and 274 < left[0][:, 0].max() < 286
+
+
+def test_a_table_box_moves_to_the_drawn_grid():
+    from nary.tables import snap
+    img = np.full((800, 900), 255, np.uint8)
+    for y in range(100, 701, 100):
+        cv2.line(img, (100, y), (800, y), 0, 2)
+    for x in range(100, 801, 175):
+        cv2.line(img, (x, 100), (x, 700), 0, 2)
+    regs = [{"label": "table", "score": 0.9, "box": [150, 190, 790, 760]}, {"label": "heading", "score": 0.5, "box": [120, 120, 260, 180]},
+            {"label": "stamp", "score": 0.9, "box": [600, 500, 780, 680]}, {"label": "title", "score": 0.9, "box": [200, 20, 600, 60]}]
+    out = snap(regs, img)
+    table = next(r for r in out if r["label"] == "table")
+    assert max(abs(a - b) for a, b in zip(table["box"], [100, 100, 800, 700])) <= 6
+    assert sorted(r["label"] for r in out) == ["stamp", "table", "title"]       # the heading was a cell
+    assert snap(regs, np.full((800, 900), 255, np.uint8)) == regs                 # no grid: nothing moves

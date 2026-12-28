@@ -369,6 +369,28 @@ def save_images(image, regions: list[dict], folder: str | Path, name: str = "") 
     return sum(count.values())
 
 
+def around_dark(gray: np.ndarray, boxes: list, paper: list) -> list[bool]:
+    """For each box: is it surrounded by something much darker than the page (`paper`: boxes of the page's text)?
+    Keys of a keyboard or things on a desk beside a photographed page are; a picture on the page is not."""
+    H, W = gray.shape[:2]
+
+    def light(b, ring: bool) -> float:
+        x0, y0, x1, y1 = (float(v) for v in b)
+        m = 0.6 * min(max(y1 - y0, 8.0), 60.0) if ring else 0.0
+        a, t, c, d = max(0, int(x0 - m)), max(0, int(y0 - m)), min(W, int(x1 + m) + 1), min(H, int(y1 + m) + 1)
+        part = gray[t:d, a:c]
+        if part.size == 0:
+            return 255.0
+        if not ring:
+            return float(np.percentile(part, 75))
+        mask = np.ones(part.shape, bool)
+        mask[max(0, int(y0) - t):int(y1) + 1 - t, max(0, int(x0) - a):int(x1) + 1 - a] = False
+        return float(np.percentile(part[mask], 60)) if mask.any() else 255.0
+
+    ref = float(np.median([light(b, False) for b in paper])) if paper else 0.0
+    return [ref > 80 and light(b, True) < 0.6 * ref for b in boxes]
+
+
 def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", markers: bool = True,
                junk: bool = True) -> list[dict]:
     """The page pipeline shared by PageReader and scripts/predict_pages.py: detect, join markers,
@@ -402,10 +424,11 @@ def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", mark
     return drop_marks(out) if junk else out
 
 
-def read_parts(reader, gray: np.ndarray, lines: list[dict], parts: dict, modality: str = "print") -> list[dict]:
+def read_parts(reader, gray: np.ndarray, lines: list[dict], parts: dict, modality: str = "print", keep: float = 0.0) -> list[dict]:
     """Replace lines by parts of them ({line id: [(start, end), ...]}, shares of the length), each read on
     its own. A line whose parts give no text stays as it was, and so does one that only grew (a single part)
-    when the new text is not longer or much less sure. Ids and order are numbered again."""
+    when the new text is not longer or much less sure. keep: a line cut in two or more stays whole when its
+    parts hold less than this share of its letters and digits. Ids and order are numbered again."""
     from .infer import to_height, unsure_spans
     jobs = []
     for ln in lines:
@@ -425,6 +448,10 @@ def read_parts(reader, gray: np.ndarray, lines: list[dict], parts: dict, modalit
         if len(parts.get(ln["id"], ())) == 1 and ln["id"] in new:
             got = new[ln["id"]][0]
             if len(got["text"]) <= len(ln["text"]) or got["confidence"] < min(0.6, (ln["confidence"] or 0) - 0.1):
+                del new[ln["id"]]
+        elif keep and ln["id"] in new:
+            size = [sum(1 for c in t if c.isalnum()) for t in (ln["text"], "".join(x["text"] for x in new[ln["id"]]))]
+            if size[1] < keep * size[0]:
                 del new[ln["id"]]
     out = [x for ln in sorted(lines, key=lambda x: x["order"]) for x in new.get(ln["id"], [ln])]
     return [dict(x, id=k, order=k) for k, x in enumerate(out)]
@@ -645,11 +672,12 @@ class PageReader:
                  for k, ln in enumerate(found)]
         regions = []
         if layout is not None:
-            from .structure import attach, clean, grow_tables, link_captions, main_ids
-            from .tables import cells, cuts, missed, short
+            from . import forms
+            from .structure import BACKGROUND_CHARS, IMAGES, attach, clean, grow_tables, link_captions, main_ids
+            from .tables import cells, cuts, missed, short, snap
             found_regions = [dict(r, box=[r["box"][0] + ox, r["box"][1] + oy, r["box"][2] + ox, r["box"][3] + oy])
                              for r in layout(lgray)]
-            found_regions = grow_tables(lines, clean(found_regions))
+            found_regions = snap(grow_tables(lines, clean(found_regions)), full)
             regions, lines = attach(lines, found_regions)
             parts = {}
             for r in regions:
@@ -660,13 +688,31 @@ class PageReader:
             if parts:                                # a text box over two table cells, or one that is too short
                 lines = read_parts(self.reader, full, lines, parts, modality)
                 regions, lines = attach(lines, found_regions)
+            table = {i for r in regions if r["label"] == "table" for i in r["lines"]}
+            parts = forms.cuts([x for x in lines if x["id"] not in table], regions, full)
+            if parts:                                # "Name ...... Sok" read as one line: the field and its answer
+                lines = read_parts(self.reader, full, lines, parts, modality, keep=0.6)
+                regions, lines = attach(lines, found_regions)
+            extra = forms.fill(lines, regions)       # a field's other half, when the layout detector missed it
+            if extra:
+                found_regions = found_regions + extra
+                regions, lines = attach(lines, found_regions)
             new = [q for r in regions if r["label"] == "table" for q in missed([lines[i] for i in r["lines"]], r["box"], full)]
             if new:                                  # cells with ink where the detector found no text
                 lines = read_missed(self.reader, full, lines, new, modality)
                 regions, lines = attach(lines, found_regions)
             main = main_ids(lines, regions)          # a lone box on the desk or keyboard around a photo
+            text = [x for x in lines if x["region"] is not None and regions[x["region"]]["label"] not in IMAGES]
+            loose = [x for x in lines if x["region"] is None and len(x["text"].strip()) <= BACKGROUND_CHARS]
+            pics = [r for r in regions if r["label"] in IMAGES]
+            dark = around_dark(full, [_box(x) for x in loose] + [r["box"] for r in pics], [_box(x) for x in text])
+            x0, y0, x1, y1 = (f([_box(x)[i] for x in text], default=0) for i, f in enumerate((min, min, max, max)))
+            for x, d in zip(loose, dark):            # white text on a dark part of the page itself is no background
+                b = _box(x)
+                x["background"] = d and not (x0 <= (b[0] + b[2]) / 2 <= x1 and y0 <= (b[1] + b[3]) / 2 <= y1)
+            off = {r["id"] for r, d in zip(pics, dark[len(loose):]) if d}
             for r in regions:
-                r["background"] = r["id"] not in main
+                r["background"] = r["id"] not in main or r["id"] in off
                 if r["label"] == "table":
                     r["cells"] = cells([lines[i] for i in r["lines"]], r["box"], full)
             link_captions(lines, regions)

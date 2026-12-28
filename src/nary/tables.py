@@ -50,6 +50,59 @@ def cells(lines: list[dict], box=None, gray: np.ndarray | None = None) -> list[d
     return _named(*_gaps(quads, texts, rules), ids, texts)
 
 
+def snap(regions: list[dict], gray: np.ndarray, same: float = 0.5) -> list[dict]:
+    """Table boxes moved to the drawn grid they belong to: the layout detector's box is often a row or a column
+    too small or too big. The grid is a connected group of long horizontal and vertical lines whose box overlaps
+    the table's by `same` (intersection over union). Text regions inside a moved table are its cells and go."""
+    tables = [r for r in regions if r["label"] == "table"]
+    if not tables:
+        return regions
+    H, W = gray.shape[:2]
+    s = min(1.0, 1600 / max(H, W))
+    small = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else gray
+    ink = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 12)
+    n = max(24, round(min(small.shape) / 28))
+    flat = cv2.morphologyEx(cv2.dilate(ink, np.ones((3, 1), np.uint8)), cv2.MORPH_OPEN, np.ones((1, n), np.uint8))
+    tall = cv2.morphologyEx(cv2.dilate(ink, np.ones((1, 3), np.uint8)), cv2.MORPH_OPEN, np.ones((n, 1), np.uint8))
+    grid = cv2.dilate(cv2.bitwise_or(flat, tall), np.ones((5, 5), np.uint8))
+    count, lab, stat, _ = cv2.connectedComponentsWithStats(grid, connectivity=8)
+    found = [(stat[i, 0] / s, stat[i, 1] / s, (stat[i, 0] + stat[i, 2]) / s, (stat[i, 1] + stat[i, 3]) / s, i) for i in range(1, count)
+             if stat[i, 2] > 3 * n and stat[i, 3] > 1.5 * n]
+
+    def share(a, b) -> float:
+        both = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        return both / max(1e-6, (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
+
+    moved = []
+    for r in tables:
+        g = max(found, key=lambda g: share(g, r["box"]), default=None)
+        if g is None or share(g, r["box"]) < same:
+            continue
+        part = lab == g[4]
+        k = np.ones(max(5, round(0.012 * max(small.shape))), np.float32)              # a scan is never quite straight
+        across = np.convolve(((flat > 0) & part).sum(1), k, "same") > 0.4 * stat[g[4], 2]
+        down = np.convolve(((tall > 0) & part).sum(0), k, "same") > 0.4 * stat[g[4], 3]
+        if np.count_nonzero(np.diff(np.r_[0, across].astype(int)) == 1) >= 3 and np.count_nonzero(np.diff(np.r_[0, down].astype(int)) == 1) >= 3:
+            ys, xs, half = np.flatnonzero(across), np.flatnonzero(down), len(k) // 2
+            box = [(xs[0] + half) / s, (ys[0] + half) / s, (xs[-1] - half) / s, (ys[-1] - half) / s]     # the outer long lines, not a stamp on them
+            tilt = 1.2 * half / s
+            box = [max(box[0] - tilt, g[0]), max(box[1] - tilt, g[1]), min(box[2] + tilt, g[2]), min(box[3] + tilt, g[3])]
+            r = dict(r, box=[float(v) for v in box], was=id(r))
+            moved.append(r)
+    if not moved:
+        return regions
+    out = [r for r in regions if id(r) not in {m["was"] for m in moved}]
+    for m in moved:
+        b = m["box"]
+
+        def inside(r, b=b) -> bool:
+            a = r["box"]
+            both = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+            return both >= 0.8 * max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+        out = [r for r in out if r["label"] in ("picture", "figure", "stamp", "signature", "ornament") or not inside(r)]
+    return out + [{k: v for k, v in m.items() if k != "was"} for m in moved]
+
+
 def cuts(lines: list[dict], box, gray: np.ndarray) -> dict:
     """Where a drawn vertical line runs through a text line (the text detector took two cells for one):
     {line id: [(start, end), ...]}, the parts between the lines as shares of its length."""

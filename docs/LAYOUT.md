@@ -148,21 +148,32 @@ next to the line reader, then:
    or signature goes to the region below it);
    regions are ordered by their first line in the reading order; a region without lines (picture,
    stamp) goes after the nearest line above it in its own column.
-4. Tables (`nary.tables`), see below. `link_captions` joins a caption to the table, picture or figure just
+4. Form fields (`nary.forms`): `cuts` splits a line that runs over a field name and its answer at the free space
+   between the two regions (never through a word, and not a sentence with two or more blanks) and each part is
+   read again; `fill` makes a region of the text beside a lonely field name or answer; `pairs` joins each answer to
+   the nearest field name on its left in the same row, else to the one just above. On 73 rendered forms,
+   receipts and invoices not used while writing the rules: 89.1% of 587 fields right (51.4% in v0.3.0b4; same
+   text when 80% of the letters agree), 80.6% to the letter (46.5%).
+5. Tables (`nary.tables`), see below. `link_captions` joins a caption to the table, picture or figure just
    above or below it (`caption_of` / `caption`).
-5. `markdown`: title `#`, heading `##`, list item `- `, table as a Markdown table, or as HTML when it has
+6. `markdown`: title `#`, heading `##`, list item `- `, table as a Markdown table, or as HTML when it has
    merged cells, `form_key` + `form_value` and "Key : value" line pairs
    as `**Key:** value`, caption and footnote in italics, picture / stamp / signature as placeholders.
-   Dotted separators are dropped. Lines outside every region stay, as plain paragraphs. On photos,
-   short lines (12 characters or fewer) outside the main cluster of regions, widened by two line
-   heights, are background (keyboard keys) and left out of the Markdown; regions outside the cluster
-   get `background: true`. Long lines are kept wherever they are.
+   Dotted separators are dropped. Lines outside every region stay, as plain paragraphs.
+7. Background in photos: short lines (12 characters or fewer) outside every region, and pictures, that are
+   surrounded by something much darker than the page (`page.around_dark`: keyboard keys, a desk), and lone
+   doubtful regions away from the document (`main_cluster`), get `background: true` and are left out of the
+   Markdown. They stay in the JSON. On 46 real pages 9 text lines are missing from the Markdown (212 in v0.3.0b4).
 
 The text (`to_text()`, the lines) is the same with and without layout, except inside tables with
-drawn lines (see "Table cells"). Tests: `tests/test_structure.py`,
+drawn lines (see "Table cells") and in form fields, where a line may be cut in two. Tests: `tests/test_structure.py`,
 `tests/test_tables.py`.
 
 ### Table cells: `nary.tables`
+
+First `snap` moves a found table box to the connected group of long drawn lines it overlaps by half or more
+(v0.3.0b5): on the real dev pages most boxes then overlap the labelled ones by 94-99% (67-99% before). Text regions
+inside a moved box are cells and go.
 
 1. **Drawn grid.** Long thin filters find the horizontal and vertical lines; every closed area between them is
    a cell, so a merged cell is just a bigger area and wrapped text stays together. The grid is straightened
