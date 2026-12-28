@@ -40,11 +40,14 @@ nary sign.jpg --modality scene         # or --modality auto: tries print and sce
 nary letter.jpg --region 0,0,1200,400    # only part of the page
 nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
 nary receipt.jpg --layout --format md  # v0.3 beta (preview): headings, tables, key: value fields
+nary report.pdf --format md --out out/ --images   # also save pictures and figures in out/images/ and link them
 ```
 
 With `layout=True` (v0.3 beta, preview) a layout detector also finds the page's regions (title,
 headings, paragraphs, tables, form fields, stamps, signatures...): `page.regions`, each line's
-`region`, and a structured `page.to_markdown()`. The text itself does not change
+`region`, and a structured `page.to_markdown()`. Tables become real cells; a table with merged cells
+is written as HTML inside the Markdown. `images="out/images"` (or `--images`) saves every picture and
+figure as a file. The text is the same, except in tables, where the drawn lines help to read each cell
 ([docs/LAYOUT.md](docs/LAYOUT.md)).
 
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,

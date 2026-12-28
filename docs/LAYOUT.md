@@ -74,7 +74,7 @@ python -m nary.layoutdet.infer score outputs/hub/layout_small/onnx/layout.onnx -
 
 ## What "good enough" means for v0.3
 
-On the 60 real dev pages: mAP@0.5 of at least 60% over the labels that appear 10 times or more, and
+On the real dev pages (60 planned, 53 in the end): mAP@0.5 of at least 60% over the labels that appear 10 times or more, and
 paragraph, heading, table and header/footer AP each 70% or more. Stamps, signatures and pictures
 matter less for reading order; they are reported but are not a gate. On rendered val the numbers will
 be much higher; that is expected and is not the gate.
@@ -144,18 +144,61 @@ next to the line reader, then:
    items can be taken in (an item's extra lines); a whole paragraph under a table stays out, and
    dotted separators stop it. The receipt's Price-column table grew to the whole item table; the
    score-sheet example's last row, cut by the detector's box, is taken in.
-3. `attach`: each line goes to the region covering at least half of it (the smaller region on a tie);
+3. `attach`: each line goes to the region covering at least half of it (the smaller region on a tie; text under a stamp
+   or signature goes to the region below it);
    regions are ordered by their first line in the reading order; a region without lines (picture,
-   stamp) goes before the first line below its top.
-4. `markdown`: title `#`, heading `##`, list item `- `, table as a Markdown table (rows by position,
-   columns from the row with the most cells), `form_key` + `form_value` and "Key : value" line pairs
+   stamp) goes after the nearest line above it in its own column.
+4. Tables (`nary.tables`), see below. `link_captions` joins a caption to the table, picture or figure just
+   above or below it (`caption_of` / `caption`).
+5. `markdown`: title `#`, heading `##`, list item `- `, table as a Markdown table, or as HTML when it has
+   merged cells, `form_key` + `form_value` and "Key : value" line pairs
    as `**Key:** value`, caption and footnote in italics, picture / stamp / signature as placeholders.
    Dotted separators are dropped. Lines outside every region stay, as plain paragraphs. On photos,
    short lines (12 characters or fewer) outside the main cluster of regions, widened by two line
    heights, are background (keyboard keys) and left out of the Markdown; regions outside the cluster
    get `background: true`. Long lines are kept wherever they are.
 
-The text (`to_text()`, the lines) is the same with and without layout. Tests: `tests/test_structure.py`.
+The text (`to_text()`, the lines) is the same with and without layout, except inside tables with
+drawn lines (see "Table cells"). Tests: `tests/test_structure.py`,
+`tests/test_tables.py`.
+
+### Table cells: `nary.tables`
+
+1. **Drawn grid.** Long thin filters find the horizontal and vertical lines; every closed area between them is
+   a cell, so a merged cell is just a bigger area and wrapped text stays together. The grid is straightened
+   with its four corners, and its lines are numbered from cell to cell, so a bent photo may drift. Lines that
+   only a stamp, a watermark or a scribble makes are taken out again.
+2. **No vertical lines.** Columns come from the empty gaps between texts, rows from the texts' heights and any
+   horizontal lines or shaded rows. A lone text just under an item (an option, the English name) joins it; a
+   label with only an amount at the end of the table spans the columns before it; a wide name over several
+   column names makes a two-row heading.
+
+The drawn grid also helps the reading (`PageReader.read`): `cuts` splits a text box at a drawn line, `short`
+makes a box longer when its text goes on, `missed` finds cells with ink where the line detector found nothing.
+Each new piece is read on its own and kept only when the reader is sure enough.
+
+Each cell also keeps how its text sits in it: `align` (`center`, `right`; left when missing), `valign` (`top`,
+`bottom`; middle when missing) and new lines that were meant (not text that wrapped). The HTML tables and the
+viewer show them; a Markdown table can only align whole columns.
+
+Tested on rendered tables with the right text (`val2`, `val3_forms`, `val3_damage`), so only the structure
+counts. "Exact": every cell, its row, column and spans are right.
+
+| Rendered tables | Exact before | Exact now |
+|---|---|---|
+| 245 tables looked at while writing the rules | 15.9% | 95.1% |
+| 245 other tables | 18.8% | 92.2% |
+
+On the 19 tables of the 53 real dev pages (labelled boxes, Nary's own detector and reader), 16 have the right
+rows, columns and merged cells, checked by eye. Wrong: a receipt with a shaded heading, a small blurred
+electricity bill, and one form with an extra thin column where a watermark crosses it.
+
+### Pictures and figures as files
+
+`images=folder` in `read_page` / `read_pdf` / `PageReader.read`, or `nary ... --out out/ --images`: each `picture`
+and `figure` region is cut out of the page in colour and saved as `<name>.figure-1.png`; the region gets
+`image`, and the Markdown `![figure](images/...)` with any text read inside it as a quote under it. Without
+it nothing changes: `*[figure]*`.
 
 ## Retrain 2: more kinds of documents, and photos (`layout_small2`)
 
@@ -209,3 +252,33 @@ hf upload Nary-ocr/nary-layout data/layout_tars . --repo-type dataset --private
 
 Next after that: table cells and merged headers; key-value pairs from the detector's form_key / form_value
 boxes by position.
+
+## The detector of v0.3.0b4 (`layout_small4`)
+
+Three runs on a rented RTX 4090 (28 Dec 2026), scored on the 53 real dev pages (labels checked by hand):
+
+| Run | Steps | Trained on | mAP@0.5 |
+|---|---|---|---|
+| `layout_small` (v0.3.0b1 to b3) | | DocLayNet, first rendered set | 24.0% |
+| `layout_small2` | 8,000 | + second rendered set | 32.0% |
+| `layout_small3` | 8,000 | + damaged pages, handwriting, forms (`configs/layout_small3.yaml`) | 42.6% |
+| `layout_small4` | 2,000 | + 256 real pages, 45% of the samples (`configs/layout_small4.yaml`, `scripts/real_pages.py`) | **49.1%** |
+
+| Label | `layout_small` | `small2` | `small3` | `small4` | Goal for v0.3.0 |
+|---|---|---|---|---|---|
+| paragraph | 57.8 | 61.9 | 63.9 | 65.4 | 70 |
+| heading | 40.5 | 39.2 | 33.0 | 51.4 | 70 |
+| table | 78.4 | 87.9 | 90.6 | 83.5 | 70 |
+| header | 38.4 | 45.4 | 57.7 | 60.7 | 70 |
+| footer | 41.8 | 42.9 | 52.2 | 70.0 | 70 |
+| stamp | 0.0 | 5.2 | 70.8 | 95.8 | |
+| signature | 0.0 | 3.1 | 6.2 | 13.1 | |
+| form_key | 1.1 | 21.9 | 43.3 | 28.7 | |
+| form_value | 0.0 | 12.6 | 25.2 | 22.4 | |
+| all labels present | 24.0 | 32.0 | 42.6 | 49.1 | |
+| labels with 10 boxes or more (the goal is set on this one) | 25.5 | 34.1 | 45.4 | 52.4 | 60 |
+
+The two totals differ only by `footnote`, which has a single box on these pages.
+
+The real training pages are nearly all government documents, and only two have form fields, so the last run lost
+some of them again. Next: real forms, receipts, school pages and signed letters, and better rendered signatures.

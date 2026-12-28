@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.3.0b4 (December 2026): new layout detector, table cells, pictures as files
+
+Still a beta: the reader and the line detector are the same as v0.2.3. The layout detector is new and was
+scored for the first time on 53 real Khmer pages with labels checked by hand.
+
+- Layout detector: mAP@0.5 on the 53 real pages is 49.1%, against 24.0% for the one in v0.3.0b1 to b3 (stamp 96%,
+  table 84%, footer 70%, list item 70%, paragraph 65%, header 61%, heading 51%). Weak: signatures (13%), form
+  fields (22-29%), titles (35%). The goal for v0.3.0 is 60% over the labels with 10 boxes or more, where this one
+  has 52.4%, so it stays a beta. Trained with more rendered page kinds, damaged pages, handwriting and forms, then
+  for a short time on 256 real pages from Open Development Cambodia.
+- Tables: real cells from the drawn lines, or from the gaps between columns when there are none
+  (`nary.tables`). Wrapped text stays in its cell, merged cells are kept (`rowspan` / `colspan` in the JSON, an
+  HTML table in the Markdown). On 245 rendered tables not used while writing the rules, 92.2% come out exactly
+  right (18.8% before); on the 19 tables of the real dev pages, 16 of 19 by eye (docs/LAYOUT.md).
+- Cells keep where their text sits: left, centred or right, top, middle or bottom, and meant new lines.
+- Reading inside tables: a text line that runs over two cells is cut at the drawn line and read again in two
+  parts, a text box that stops before its text does is made longer (`932` was read as `93`), and a cell with
+  ink but no text line is read on its own. Dots made of specks after a number are dropped.
+- Red stamps: round stamps are now found by their ring, also pale and broken ones (all 11 red stamps on the
+  real dev pages; the old rule took off little or nothing of 5 of them), and lifted with the red channel, so the text under them
+  stays whole.
+- `--images` / `images=`: save pictures and figures as files and link them in the Markdown.
+- Captions are linked to their table, picture or figure (`caption_of`, `caption`).
+- A picture or stamp without text now keeps its place in its own column.
+
 ## v0.3.0b3 (December 2026): doubtful characters, corrections
 
 No new model files: the same reader, line detector and layout detector as v0.3.0b1.

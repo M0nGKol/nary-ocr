@@ -273,8 +273,14 @@ function blockHTML(b){
     case 'fields': return `<div class="fg">${b.pairs.map((q) => `<span class="k"><span class="ln ${ccls(q.key_confidence)}" data-l="${q.key_line}">${esc(q.key)}</span></span><span><span class="ln ${ccls(q.value_confidence)}" data-l="${q.value_line}">${esc(q.value)}</span></span>`).join('')}</div>`;
     case 'table': {
       const g = b.grid; if (!g.length) return '';
-      const cell = (c) => `<span class="${ccls(c.confidence)}">${esc(c.text)}</span>`;
-      return `<div style="overflow-x:auto"><table class="t"><thead><tr>${g[0].map((c) => `<th scope="col">${cell(c)}</th>`).join('')}</tr></thead><tbody>${g.slice(1).map((r) => `<tr>${r.map((c) => `<td>${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      const cell = (c) => `<span class="${ccls(c.confidence)}">${esc(c.text).replace(/\n/g, '<br>')}</span>`;
+      const pick = (v, ok, d) => (ok.includes(v) ? v : d);
+      // merged cells: rowspan / colspan on the first place, the places they cover are marked `covered`
+      const span = (c) => (c.rowspan ? ` rowspan="${+c.rowspan}"` : '') + (c.colspan ? ` colspan="${+c.colspan}"` : '') +
+        ` style="text-align:${pick(c.align, ['center', 'right'], 'left')};vertical-align:${pick(c.valign, ['top', 'bottom'], 'middle')}"`;
+      const row = (r, open, close) => `<tr>${r.filter((c) => !c.covered).map((c) => `<${open}${span(c)}>${cell(c)}</${close}>`).join('')}</tr>`;
+      const h = Math.max(1, ...g[0].map((c) => c.rowspan || 1));
+      return `<div style="overflow-x:auto"><table class="t"><thead>${g.slice(0, h).map((r) => row(r, 'th scope="col"', 'th')).join('')}</thead><tbody>${g.slice(h).map((r) => row(r, 'td', 'td')).join('')}</tbody></table></div>`;
     }
     default: return `<p>${L.map(spanLine).join('<br>')}</p>`;
   }
@@ -287,7 +293,7 @@ function docHTML(){
     '<p class="hint" style="margin-top:10px"><span class="lowc">Yellow</span> = check (0.5–0.9), <span class="badc">red</span> = likely wrong (under 0.5). <span class="us">Underlined</span> = the characters the reader is least sure of.</p>';
 }
 function allFields(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'fields' && b.pairs.forEach((q) => out.push([q.key, q.value, p.number, q.key_confidence, q.value_confidence])))); return out; }
-function allTables(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b, i) => b.kind === 'table' && out.push({p: p.number, grid: b.grid.map((r) => r.map((c) => c.text)), i}))); return out; }
+function allTables(){ const out = []; D.pages.forEach((p) => p.blocks.forEach((b, i) => b.kind === 'table' && out.push({p: p.number, grid: b.grid.map((r) => r.map((c) => c.text.replace(/\n/g, ' '))), i}))); return out; }
 function dataHTML(){
   const F = allFields(), T = allTables();
   return '<p class="hint">Fields and tables from every page, ready to copy or download.</p>' +

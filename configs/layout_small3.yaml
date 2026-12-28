@@ -1,0 +1,43 @@
+# Run 2 of the layout detector (`layout_small3`): starts from Retrain 2 (`layout_small2`) and adds three
+# rendered sets made on 25 Dec 2026: damaged pages, forms filled by hand, typed documents.
+#   python -m nary.layoutdet.train --config-name layout_small3 trainer=l4 data_root=... init_from=...
+# scripts/gpu_layout.py runs it (step run2). Everything not named here comes from configs/layout.yaml.
+#
+# train3_hand is read from layout_flat.jsonl, which scripts/gpu_layout.py writes: a value written inside a
+# sentence, header or footer has its own form_value box in that set (17,796 of 44,780), but the guide for the
+# real pages labels such a line as one box. Those values are joined with their line.
+defaults:
+  - layout
+  - _self_
+
+run_name: layout_small3
+init_from: Nary-ocr/nary-ocr-ckpt:layout_small2/best.ckpt
+
+model:
+  name: layout_small3
+
+data:
+  sources:                # weight = share of training samples
+    - {name: damage, train: layout/rendered/train3_damage/layout.jsonl,
+       val: layout/rendered/val3_damage/layout.jsonl, weight: 0.20}
+    - {name: hand, train: layout/rendered/train3_hand/layout_flat.jsonl,
+       val: layout/rendered/val3_hand/layout_flat.jsonl, weight: 0.15}
+    - {name: forms, train: layout/rendered/train3_forms/layout.jsonl,
+       val: layout/rendered/val3_forms/layout.jsonl, weight: 0.20}
+    - {name: rendered2, train: layout/rendered/train2/layout.jsonl,
+       val: layout/rendered/val2/layout.jsonl, weight: 0.25}
+    - {name: rendered2_photo, val: layout/rendered/val2_photo/layout.jsonl, weight: 0}
+    - {name: rendered, train: layout/rendered/train/layout.jsonl,
+       val: layout/rendered/val/layout.jsonl, weight: 0.05, skip_layouts: [form, receipt]}
+    - {name: doclaynet, train: layout/doclaynet/train/layout.jsonl,
+       val: layout/doclaynet/validation/layout.jsonl, weight: 0.15}
+  photo:                  # damage is already photographed, copied or faded, so no more photos on top
+    hand: 0.25
+    forms: 0.25
+  val_pages_per_source: 200
+
+optim:
+  lr: 1.0e-3
+
+schedule:
+  max_steps: 8000

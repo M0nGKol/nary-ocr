@@ -290,3 +290,56 @@ def test_drop_marks_removes_pieces_of_a_line_and_keeps_real_text():
     assert kept(ln(950, 150, 1000, 200, "0", 0.9)) == ["0"]          # beside the line (a table cell)
     latin = [ln(0, 100, 900, 260, "NatureFRESH"), ln(560, 110, 600, 135, "0", 0.9)]
     assert len(P.drop_marks(latin)) == 2                             # only on Khmer lines
+
+
+def test_save_images_and_split_a_line_over_two_cells(tmp_path):
+    from nary.page import read_parts, save_images
+    img = np.zeros((200, 300, 3), np.uint8)
+    img[20:80, 30:120] = (10, 20, 200)
+    regs = [{"id": 0, "order": 0, "label": "figure", "box": [30, 20, 120, 80]},
+            {"id": 1, "order": 1, "label": "picture", "box": [150, -5, 320, 90], "background": False},
+            {"id": 2, "order": 2, "label": "figure", "box": [0, 0, 50, 50], "background": True},
+            {"id": 3, "order": 3, "label": "table", "box": [0, 0, 50, 50]}]
+    assert save_images(img, regs, tmp_path / "images", "doc") == 2
+    assert regs[0]["image"] == "images/doc.figure-1.png" and regs[1]["image"] == "images/doc.picture-1.png"
+    assert "image" not in regs[2] and "image" not in regs[3]
+    import cv2
+    back = cv2.imread(str(tmp_path / "images/doc.figure-1.png"))
+    assert back.shape == (60, 90, 3) and back[5, 5].tolist() == [10, 20, 200]
+
+    class Two:
+        def read_scored(self, crops, modality, **kw):
+            assert len(crops) == 2
+            return [{"text": t, "confidence": 0.9} for t in ("01", "name")]
+    lines = [{"id": 0, "order": 0, "polygon": [[0, 0], [100, 0], [100, 20], [0, 20]], "text": "01 name", "confidence": 0.5},
+             {"id": 1, "order": 1, "polygon": [[0, 30], [100, 30], [100, 50], [0, 50]], "text": "next", "confidence": 0.5}]
+    out = read_parts(Two(), np.full((60, 120), 255, np.uint8), lines, {0: [(0.0, 0.3), (0.35, 1.0)]})
+    assert [x["text"] for x in out] == ["01", "name", "next"] and [x["id"] for x in out] == [0, 1, 2]
+    assert out[1]["polygon"][0] == [35.0, 0.0]
+
+
+def test_a_pale_broken_round_stamp_is_lifted_and_the_text_under_it_stays():
+    rgb = np.full((900, 700, 3), 250, np.uint8)
+    yy, xx = np.mgrid[:900, :700]
+    d, turn = np.hypot(yy - 600, xx - 400), np.arctan2(yy - 600, xx - 400)
+    ring = (np.abs(d - 70) < 3) & (np.sin(9 * turn) < 0.8)                  # gaps all around: no single shape
+    rgb[ring | ((np.abs(d - 30) < 4) & (np.sin(5 * turn) < 0.5))] = (240, 170, 175)
+    rgb[595:606, 250:560] = (40, 38, 40)                                   # a black text line through it
+    rgb[100:112, 60:640] = (215, 40, 50)                                   # a red heading
+    out = P.drop_red(rgb, only_stamps=True)
+    assert len(P.round_stamps(rgb[:, :, 0].astype(np.int16) - rgb[:, :, 1:].max(2), rgb[:, :, 0].astype(np.int16))) == 1
+    assert out[ring & (np.abs(yy - 600) > 12)].min() > 225                  # the ink is paper now
+    assert out[600, 300:500].max() < 80 and (out[105, 300] == (215, 40, 50)).all()
+    assert P.drop_red(np.full((300, 300, 3), 255, np.uint8), only_stamps=True).min() == 255
+
+
+def test_read_missed_goes_between_its_neighbours():
+    def ln(k, x):
+        return {"id": k, "order": k, "polygon": [[x, 0], [x + 40, 0], [x + 40, 20], [x, 20]], "text": "abc"[k], "confidence": 0.9}
+
+    class R:
+        def read_scored(self, crops, modality, **kw):
+            return [{"text": "7", "confidence": 0.99}, {"text": "8", "confidence": 0.2}]
+    q = [np.float32([[x, 0], [x + 30, 0], [x + 30, 20], [x, 20]]) for x in (110, 300)]
+    out = P.read_missed(R(), np.full((40, 400), 255, np.uint8), [ln(0, 0), ln(1, 50), ln(2, 200)], q)
+    assert [x["text"] for x in out] == ["a", "b", "7", "c"] and [x["id"] for x in out] == [0, 1, 2, 3]

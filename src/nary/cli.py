@@ -5,6 +5,7 @@
     nary report.pdf --pages 1-3 --format json --out results/
     nary sign.jpg --modality scene         # photos of signs and streets
     nary page.jpg --region 0,0,1200,400    # only that part of the page (x0,y0,x1,y1)
+    nary report.pdf --format md --out out/ --images      # also save its pictures and figures in out/images/
     nary line1.png line2.png --lines       # inputs are single cropped lines (the v0.1 behaviour)
 
 Models come from the Hub (Nary-ocr/nary-ocr-small) on first use unless --model / --detector are
@@ -52,7 +53,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--layout", nargs="?", const=True, default=False, metavar="ONNX",
                     help="v0.3 beta (preview): also find layout regions (title, table, form fields, ...) and "
                          "write structured Markdown; optionally a layout.onnx (default: from the Hub)")
+    ap.add_argument("--images", action="store_true",
+                    help="save the page's pictures and figures as files in an images/ folder next to the output "
+                         "and link them in the Markdown (needs --out, turns --layout on)")
     a = ap.parse_args(argv)
+    if a.images and not a.out:
+        ap.error("--images needs --out")
 
     if a.lines:
         from .infer import Reader
@@ -65,20 +71,22 @@ def main(argv: list[str] | None = None) -> None:
 
     from .page import PageReader
     pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32, red=a.red,
-                    photo_detector=a.photo_detector, layout=a.layout)
+                    photo_detector=a.photo_detector, layout=a.layout or a.images)
     region = tuple(float(v) for v in a.region.split(",")) if a.region else None
     if region is not None and len(region) != 4:
         ap.error("--region needs four numbers: x0,y0,x1,y1")
     results: list[tuple[str, object]] = []
+    one = len(a.inputs) == 1 and bool(a.out) and bool(Path(a.out).suffix) and Path(a.inputs[0]).suffix.lower() != ".pdf"
+    images = (Path(a.out).parent if one else Path(a.out)) / "images" if a.images else None
     for inp in a.inputs:
         p = Path(inp)
         if not p.exists():
             ap.error(f"no such file: {inp}")
         if p.suffix.lower() == ".pdf":
-            for page in pr.read_pdf(p, a.pages, a.dpi, a.text_layer, a.modality):
+            for page in pr.read_pdf(p, a.pages, a.dpi, a.text_layer, a.modality, images=images, name=p.stem):
                 results.append((f"{p.stem}.p{page.page_number}", page))
         else:
-            results.append((p.stem, pr.read(p, a.modality, region)))
+            results.append((p.stem, pr.read(p, a.modality, region, images=images, name=p.stem)))
     if a.out and len(results) == 1 and Path(a.out).suffix:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(render(results[0][1], a.format) + "\n", encoding="utf-8")

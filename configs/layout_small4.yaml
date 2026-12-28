@@ -1,0 +1,42 @@
+# Run 3 of the layout detector (`layout_small4`): a short fine-tune of `layout_small3` on real Khmer pages
+# with labels checked by hand (scripts/real_pages.py). Why: on the 53 real dev pages `layout_small2` reached 32.0%
+# mAP@0.5 against 90.7% on its own validation pages; real stamps, signatures, footers and letterheads look
+# different from the rendered ones. The dev and test pages are never in here.
+#   python -m nary.layoutdet.train --config-name layout_small4 trainer=l4 data_root=... init_from=...
+defaults:
+  - layout
+  - _self_
+
+run_name: layout_small4
+init_from: Nary-ocr/nary-ocr-ckpt:layout_small3/best.ckpt
+
+model:
+  name: layout_small4
+
+data:
+  sources:                # weight = share of training samples; `val: none` = not used for validation (printed as missing)
+    - {name: real, train: layout/real/train/layout.jsonl,
+       val: layout/real/val/layout.jsonl, weight: 0.45}
+    - {name: rendered2, train: layout/rendered/train2/layout.jsonl, val: none, weight: 0.15}
+    - {name: forms, train: layout/rendered/train3_forms/layout.jsonl,
+       val: layout/rendered/val3_forms/layout.jsonl, weight: 0.12}
+    - {name: hand, train: layout/rendered/train3_hand/layout_flat.jsonl, val: none, weight: 0.10}
+    - {name: damage, train: layout/rendered/train3_damage/layout.jsonl, val: none, weight: 0.08}
+    - {name: doclaynet, train: layout/doclaynet/train/layout.jsonl, val: none, weight: 0.10}
+  long_side: [736, 1152]
+  photo: {real: 0.25, rendered2: 0.25, hand: 0.25, forms: 0.25}
+  scan: 0.25              # the few real pages are drawn often, so they are changed more
+  val_pages_per_source: 40  # best.ckpt is chosen on about as many real as generated pages
+
+optim:
+  lr: 7.0e-4
+  weight_decay: 0.02
+
+schedule:
+  max_steps: 2500
+
+eval:
+  every_n_steps: 500
+
+checkpoint:
+  every_minutes: 10

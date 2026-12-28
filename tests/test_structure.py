@@ -60,9 +60,9 @@ def test_table_found_around_one_column_grows_to_the_whole_table():
     table = next(r for r in regs if r["label"] == "table")
     assert table["lines"] == [0, 1, 2, 3, 4, 5, 6]        # not the separator, not "Thanks"
     assert table_cells([x for x in lines if x["region"] == table["id"]]) == [
-        ["Item", "Price", "Qty"], ["Tea", "$3.30", "1"], ["L 25% Normal", "", ""]]
+        ["Item", "Price", "Qty"], ["Tea\nL 25% Normal", "$3.30", "1"]]      # the option line belongs to its item
     md = markdown(lines, regs)
-    assert "| Item | Price | Qty |\n|---|---|---|\n| Tea | $3.30 | 1 |" in md and "……" not in md
+    assert "| Item | Price | Qty |\n|---|---|---|\n| Tea<br>L 25% Normal | $3.30 | 1 |" in md and "……" not in md
 
 
 def test_amount_goes_under_its_column():
@@ -123,3 +123,52 @@ def test_title_just_above_a_table_stays_out_of_it():
     regs, lines = build(lines, [region("paragraph", 0, -4, 200, 24), region("table", 0, 22, 200, 82)])
     table = next(r for r in regs if r["label"] == "table")
     assert table["lines"] == [1, 2, 3, 4] and any(r["label"] == "paragraph" for r in regs)
+
+
+def test_merged_cells_are_written_as_html():
+    lines = [line(0, 10, 10, 60, 30, "Item"), line(1, 200, 10, 260, 30, "Price"), line(2, 300, 10, 360, 30, "Total"),
+             line(3, 10, 40, 90, 60, "Tea <hot>"), line(4, 205, 40, 260, 60, "$1"), line(5, 310, 40, 360, 60, "$1"),
+             line(6, 150, 70, 260, 90, "Subtotal"), line(7, 310, 70, 360, 90, "$1")]
+    regs, lines = build(lines, [region("table", 0, 0, 370, 100)])
+    md = markdown(lines, regs)
+    assert md.startswith('<table>\n<tr><th align="left">Item</th>')
+    assert '<tr><td colspan="2" align="right">Subtotal</td><td>$1</td></tr>' in md and "Tea &lt;hot&gt;" in md
+
+
+def test_region_cells_are_used_and_missing_lines_are_left_out():
+    lines = [line(0, 10, 10, 60, 30, "a"), line(1, 200, 10, 260, 30, "b"), line(2, 10, 40, 60, 60, "c")]
+    regs, lines = build(lines, [region("table", 0, 0, 370, 100)])
+    regs[0]["cells"] = [{"row": 0, "col": 0, "rowspan": 1, "colspan": 1, "lines": [0, 2]},
+                        {"row": 0, "col": 1, "rowspan": 1, "colspan": 1, "lines": [1, 99]},
+                        {"row": 1, "col": 0, "rowspan": 1, "colspan": 1, "lines": []},
+                        {"row": 1, "col": 1, "rowspan": 1, "colspan": 1, "lines": []}]
+    assert markdown(lines, regs) == "| a c | b |\n|---|---|\n|  |  |"
+
+
+def test_picture_goes_into_its_own_column():
+    lines = [line(0, 10, 10, 100, 30, "left one"), line(1, 10, 300, 100, 320, "left two"),
+             line(2, 300, 10, 400, 30, "right one"), line(3, 300, 300, 400, 320, "right two")]
+    regs, lines = build(lines, [region("picture", 290, 50, 410, 280)] +
+                        [region("paragraph", x, y, x + 110, y + 30) for x in (5, 295) for y in (5, 295)])
+    assert [r["label"] for r in regs] == ["paragraph", "paragraph", "paragraph", "picture", "paragraph"]
+
+
+def test_captions_are_linked_and_saved_images_written():
+    from nary.structure import link_captions
+    lines = [line(0, 10, 210, 200, 230, "Figure 1", 1), line(1, 60, 100, 120, 120, "axis", 0),
+             line(2, 10, 300, 200, 320, "a caption with nothing near it")]
+    regs, lines = build(lines, [region("figure", 0, 0, 210, 200), region("caption", 0, 205, 210, 235),
+                                region("caption", 0, 295, 210, 325)])
+    link_captions(lines, regs)
+    fig, cap, far = (next(r for r in regs if r["lines"] == [i]) for i in (1, 0, 2))
+    assert fig["caption"] == cap["id"] and cap["caption_of"] == fig["id"] and "caption_of" not in far
+    assert markdown(lines, regs) == "axis\n\n*Figure 1*\n\n*a caption with nothing near it*"          # nothing saved: as before
+    fig["image"] = "images/figure-1.png"
+    assert markdown(lines, regs) == "![figure](images/figure-1.png)\n\n> axis\n\n*Figure 1*\n\n*a caption with nothing near it*"
+
+
+def test_text_under_a_stamp_belongs_to_the_table():
+    lines = [line(0, 10, 10, 60, 30, "a"), line(1, 200, 10, 260, 30, "010401"), line(2, 200, 200, 260, 220, "in the stamp only")]
+    regs, lines = build(lines, [region("table", 0, 0, 270, 100), region("stamp", 190, 0, 270, 240)])
+    assert next(r for r in regs if r["label"] == "table")["lines"] == [0, 1]
+    assert next(r for r in regs if r["label"] == "stamp")["lines"] == [2]

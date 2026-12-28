@@ -12,15 +12,19 @@ Nothing is dropped: a line outside every region keeps its place in the reading o
 paragraph, and a picture or stamp region with text in it is written out as text.
 
 Reading order comes from the lines (nary.detect.order): a region goes where its first line is; a
-region without lines (picture, stamp, signature) goes before the first line below its top edge.
-Table regions are split into rows by line position (cells left to right); real cells, columns and
-merged headers come with the structure rules after the beta (docs/LAYOUT.md).
+region without lines (picture, stamp, signature) goes after the nearest line above it in its column.
+Table regions become cells with nary.tables: the page reader finds them once, with the page's drawn
+lines, and keeps them as the region's `cells`; without those the text positions alone are used. A
+table with merged cells is written as HTML, since a Markdown table cannot show them (docs/LAYOUT.md).
 """
 from __future__ import annotations
 
+import html
 import re
 
 import numpy as np
+
+from .tables import cells as find_cells
 
 MERGE_OVERLAP = 0.7     # same-label boxes overlapping this much of the smaller one are one region
 LINE_COVER = 0.5        # a line belongs to the region covering at least this much of its box
@@ -28,8 +32,11 @@ NO_TEXT = ("picture", "figure", "stamp", "signature", "ornament")
 OUTSIDE_MARGIN = 2.0    # line heights: short lines further than this outside the document are background (photos)
 BACKGROUND_CHARS = 12   # ... "short": at most this many characters (keyboard keys, labels on a desk); longer lines stay
 FILLER = re.compile(r"^[\s.\u2026\u00b7_\-=~*]+$")    # dotted or dashed separator lines read as text
+SPECKS = re.compile(r"([0-9\u17e0-\u17e9])\s*(?:\u2026|\.{2,})$")   # a number, then specks read as dots
 BULLET = re.compile(r"^[-\u2013\u2022\u25cf\u25aa\u25e6\u00b7*]\s*")  # a list item's own bullet (we write "- ")
 VALUE_START = re.compile(r"^\s*[:\uff1a]\s*")          # "Store  : IFL" read as two lines
+OVER_TEXT = ("stamp", "signature", "ornament")
+IMAGES = ("picture", "figure")                        # regions that can be saved as image files
 PLACEHOLDER = {"picture": "*[picture]*", "figure": "*[figure]*", "stamp": "*[stamp]*", "signature": "*[signature]*"}
 
 
@@ -127,6 +134,29 @@ def grow_tables(lines: list[dict], regions: list[dict], near: float = 1.0) -> li
     return [r for k, r in enumerate(regions) if k not in removed]
 
 
+def _place(box, ordered: list[dict]) -> float:
+    """Where a region without lines goes in the reading order: after the nearest line above it in its
+    own column, else before the nearest one below it there, else before the first line below its top."""
+    x0, y0, x1, y1 = box
+    mid = (y0 + y1) / 2
+    above, under = [], []
+    for x in ordered:
+        b = line_box(x)
+        if min(b[2], x1) - max(b[0], x0) < 0.3 * min(b[2] - b[0], x1 - x0):
+            continue
+        m = (b[1] + b[3]) / 2
+        if m < y0 + 0.25 * (y1 - y0):
+            above.append((y0 - m, x["order"]))
+        elif m > mid:
+            under.append((m - y1, x["order"]))
+    if above:
+        return min(above)[1] + 0.5
+    if under:
+        return min(under)[1] - 0.5
+    below = [x["order"] for x in ordered if line_box(x)[1] >= y0]
+    return (min(below) if below else len(ordered)) - 0.5
+
+
 def attach(lines: list[dict], regions: list[dict], cover: float = LINE_COVER) -> tuple[list[dict], list[dict]]:
     """Each line gets `region` (a region id or None); each region gets `id`, `order` and `lines`
     (line ids in reading order). Returns (regions in reading order, lines)."""
@@ -141,7 +171,9 @@ def attach(lines: list[dict], regions: list[dict], cover: float = LINE_COVER) ->
         for k, rb in enumerate(boxes):
             c = _inter(lb, rb) / la if la > 0 else 0.0
             if c >= cover:
-                key = (c, -_area(rb))              # most covered, then the smaller region
+                # a stamp or signature lies over text: the text belongs to what is under it; then the region
+                # that covers most of the line, then the smaller one
+                key = (regs[k]["label"] not in OVER_TEXT, c, -_area(rb))
                 if best_key is None or key > best_key:
                     best, best_key = k, key
         ln["region"] = best
@@ -152,10 +184,8 @@ def attach(lines: list[dict], regions: list[dict], cover: float = LINE_COVER) ->
     for k, r in enumerate(regs):
         if members[k]:
             keys.append(min(x["order"] for x in members[k]))
-        else:                                       # before the first line below the region's top
-            top = r["box"][1]
-            below = [x["order"] for x in ordered if line_box(x)[1] >= top]
-            keys.append((min(below) if below else len(lines)) - 0.5)
+        else:
+            keys.append(_place(r["box"], ordered))
     order = sorted(range(len(regs)), key=lambda k: (keys[k], regs[k]["box"][1], regs[k]["box"][0]))
     new_id = {old: new for new, old in enumerate(order)}
     out = []
@@ -168,6 +198,32 @@ def attach(lines: list[dict], regions: list[dict], cover: float = LINE_COVER) ->
         if ln["region"] is not None:
             ln["region"] = new_id[ln["region"]]
     return out, lines
+
+
+def link_captions(lines: list[dict], regions: list[dict], near: float = 3.0) -> None:
+    """Join each caption to the table, picture or figure just above or below it (at most `near` line
+    heights away, over at least half of the narrower box): `caption_of` on the caption, `caption` on
+    the other region, both region ids. Changes the regions in place."""
+    if not lines:
+        return
+    h = float(np.median([line_box(x)[3] - line_box(x)[1] for x in lines]))
+    pairs = []
+    for c in regions:
+        if c["label"] != "caption":
+            continue
+        a = c["box"]
+        for r in regions:
+            if r["label"] not in ("table", *IMAGES):
+                continue
+            b = r["box"]
+            across = min(a[2], b[2]) - max(a[0], b[0])
+            gap = max(b[1] - a[3], a[1] - b[3], 0.0)
+            if across >= 0.5 * min(a[2] - a[0], b[2] - b[0]) and gap <= near * h:
+                pairs.append((gap, c["id"], r["id"]))
+    by_id = {r["id"]: r for r in regions}
+    for _, c, r in sorted(pairs):
+        if "caption_of" not in by_id[c] and "caption" not in by_id[r]:
+            by_id[c]["caption_of"], by_id[r]["caption"] = r, c
 
 
 def _foreground(lines: list[dict], regions: list[dict], margin: float = OUTSIDE_MARGIN) -> set:
@@ -266,40 +322,75 @@ def rows(lines: list[dict]) -> list[list[dict]]:
     return [sorted(r, key=lambda x: line_box(x)[0]) for r in out]
 
 
-def table_grid(lines: list[dict]) -> list[list[list[dict]]]:
-    """Table lines as a grid of cells, each cell the lines in it: rows by position, columns from the
-    row with the most cells; every other line goes to the column it overlaps most (else the
-    nearest), so "Subtotal ... $3.30" puts the amount under Total."""
-    rs = [[x for x in r if x.get("text")] for r in rows(lines)]
-    rs = [r for r in rs if r]
-    if not rs:
+def table_grid(lines: list[dict], cells: list[dict] | None = None) -> list[list[dict]]:
+    """A table as rows of cells, every row equally long: {text, confidence, lines}, and `align` / `valign`
+    when the text is not at the left / in the middle; a "\\n" in the text is a meant new line. A merged cell has
+    `rowspan` / `colspan`; the places it covers follow as empty cells with `covered`. `cells` is what
+    the page reader found (nary.tables); lines that are not in it, or no longer there, are left out."""
+    by_id = {x["id"]: x for x in lines if x.get("text")}
+    if cells is None or not any(i in by_id for c in cells for i in c["lines"]):
+        cells = find_cells(list(by_id.values()))
+    if not cells:
         return []
-    widest = max(rs, key=len)
-    cols = [line_box(x) for x in widest]
-    grid = []
-    for r in rs:
-        cells: list[list[dict]] = [[] for _ in cols]
-        for x in r:
-            b = line_box(x)
-            over = [min(b[2], c[2]) - max(b[0], c[0]) for c in cols]
-            k = int(np.argmax(over)) if max(over) > 0 else \
-                int(np.argmin([abs((b[0] + b[2]) / 2 - (c[0] + c[2]) / 2) for c in cols]))
-            cells[k].append(x)
-        grid.append(cells)
+    n, m = max(c["row"] + c["rowspan"] for c in cells), max(c["col"] + c["colspan"] for c in cells)
+    grid = [[{"text": "", "confidence": None, "lines": []} for _ in range(m)] for _ in range(n)]
+    for c in cells:
+        its = [by_id[i] for i in c["lines"] if i in by_id]
+        spot = grid[c["row"]][c["col"]]
+        breaks = set(c.get("breaks") or [])
+        text = "".join(x["text"].strip() + ("" if x is its[-1] else "\n" if x["id"] in breaks else " ") for x in its)
+        text = SPECKS.sub(r"\1", text)
+        spot.update(text=text, lines=[x["id"] for x in its],
+                    confidence=min((x["confidence"] for x in its if x.get("confidence") is not None), default=None))
+        spot.update({k: c[k] for k in ("align", "valign") if c.get(k)})
+        if c["rowspan"] > 1:
+            spot["rowspan"] = c["rowspan"]
+        if c["colspan"] > 1:
+            spot["colspan"] = c["colspan"]
+        for i in range(c["row"], c["row"] + c["rowspan"]):
+            for j in range(c["col"], c["col"] + c["colspan"]):
+                if (i, j) != (c["row"], c["col"]):
+                    grid[i][j]["covered"] = True
     return grid
 
 
-def table_cells(lines: list[dict]) -> list[list[str]]:
-    """table_grid as text: two lines in one cell are joined with a space."""
-    return [[" ".join(x["text"] for x in c).strip() for c in r] for r in table_grid(lines)]
+def table_cells(lines: list[dict], cells: list[dict] | None = None) -> list[list[str]]:
+    """table_grid as text; the lines of one cell are joined with a space."""
+    return [[c["text"] for c in r] for r in table_grid(lines, cells)]
 
 
-def _table_md(grid: list[list[str]]) -> str:
+def _table(grid: list[list[dict]]) -> str:
+    """A Markdown table, or HTML when cells are merged."""
+    if not any("rowspan" in c or "colspan" in c for r in grid for c in r):
+        return _table_md([[c["text"].replace("\n", "<br>") for c in r] for r in grid], _aligns(grid))
+    out = ["<table>"]
+    for k, r in enumerate(grid):
+        tag = "th" if k == 0 else "td"
+        # headings are centred and data is at the left unless said otherwise
+        row = "".join(f"<{tag}" + "".join(f' {s}="{c[s]}"' for s in ("rowspan", "colspan") if s in c) +
+                      (f' align="{c.get("align", "left")}"' if c["text"] and c.get("align", "left") != ("center" if k == 0 else "left") else "") +
+                      (f' valign="{c["valign"]}"' if "valign" in c else "") +
+                      f">{html.escape(c['text'], quote=False).replace(chr(10), '<br>')}</{tag}>" for c in r if not c.get("covered"))
+        out.append(f"<tr>{row}</tr>")
+    return "\n".join(out + ["</table>"])
+
+
+def _aligns(grid: list[list[dict]]) -> list[str]:
+    """How each column's data (not its heading) is aligned, by most of its cells."""
+    out = []
+    for k in range(len(grid[0]) if grid else 0):
+        v = [r[k].get("align", "left") for r in grid[1:] if r[k]["text"]]
+        out.append(max(sorted(set(v)), key=v.count) if v else "left")
+    return out
+
+
+def _table_md(grid: list[list[str]], aligns: list[str] | None = None) -> str:
     if len(grid) < 2 or len(grid[0]) < 2:
         return "\n".join(" ".join(c for c in r if c) for r in grid)
     esc = [[c.replace("|", "\\|") for c in r] for r in grid]
     head = "| " + " | ".join(esc[0]) + " |"
-    sep = "|" + "|".join("---" for _ in esc[0]) + "|"
+    mark = {"center": ":---:", "right": "---:"}
+    sep = "|" + "|".join(mark.get(a, "---") for a in aligns or [""] * len(esc[0])) + "|"
     return "\n".join([head, sep] + ["| " + " | ".join(r) + " |" for r in esc[1:]])
 
 
@@ -352,7 +443,8 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
     """The page as blocks in reading order, the one source for markdown() and the viewer's Document
     view. Each block: kind (title, heading, list_item, table, fields, caption, footnote, placeholder,
     or the region label for plain text), region (id or None), lines [{id, text, confidence}];
-    tables add `grid` (rows of cells, each {text, confidence, lines}); fields add `pairs`
+    tables add `grid` (table_grid); a picture or figure saved as a file is an `image` block with the
+    file's path in `image` and the text inside it in `lines`; fields add `pairs`
     ({key, value, key_confidence, value_confidence, key_line, value_line, colon})."""
     out: list[dict] = []
     lines = [x for x in lines if not FILLER.match(x.get("text") or "")]
@@ -365,6 +457,7 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
     by_id = {x["id"]: x for x in lines}
     regions = [r for r in regions if not r["lines"] and r["id"] in main_ids(lines, regions) or
                any(i in keep for i in r["lines"])]
+    info = {r["id"]: r for r in regions}
     us = units(lines, regions)
     us = [(label, [x for x in members if x["id"] not in pairs], rid) for label, members, rid in us]
     us = [(label, members, rid) for label, members, rid in us if members or label in PLACEHOLDER]
@@ -378,7 +471,7 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
     k = 0
     while k < len(us):
         label, members, rid = us[k]
-        if members and all(x["id"] in value_of for x in members):     # "Key : value" lines
+        if members and label not in IMAGES and all(x["id"] in value_of for x in members):     # "Key : value" lines
             out.append({"kind": "fields", "region": rid, "lines": [_ln(x) for x in members],
                         "pairs": [pair(x, by_id[value_of[x["id"]]], True) for x in members]})
             k += 1
@@ -387,15 +480,18 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
                    dict(x, text=f"{x['text'].strip()}: {VALUE_START.sub('', by_id[value_of[x['id']]]['text'])}")
                    for x in members]
         members = [x for x in members if x.get("text")]
+        if rid is not None and info[rid].get("image"):
+            out.append({"kind": "image", "label": label, "region": rid, "image": info[rid]["image"],
+                        "lines": [_ln(x) for x in members if any(c.isalnum() for c in x["text"])]})
+            k += 1
+            continue
         if not members:
             if label in PLACEHOLDER:
                 out.append({"kind": "placeholder", "label": label, "region": rid, "lines": []})
             k += 1
             continue
         if label == "table":
-            grid = [[{"text": " ".join(x["text"] for x in c).strip(),
-                      "confidence": min((x.get("confidence") for x in c if x.get("confidence") is not None), default=None),
-                      "lines": [x["id"] for x in c]} for c in r] for r in table_grid(members)]
+            grid = table_grid(members, info[rid].get("cells") if rid is not None else None)
             out.append({"kind": "table", "region": rid, "lines": [_ln(x) for x in members], "grid": grid})
         elif label == "form_key":
             nxt = us[k + 1] if k + 1 < len(us) else None
@@ -430,6 +526,9 @@ def markdown_of(bs: list[dict]) -> str:
         kind = b["kind"]
         if kind == "placeholder":
             out.append(PLACEHOLDER[b["label"]])
+        elif kind == "image":                               # the file, then the text read inside it
+            out.append(f"![{b['label']}]({b['image']})" + "".join("\n\n" * (not i) + "\n" * bool(i) + f"> {x['text']}"
+                                                                 for i, x in enumerate(b["lines"])))
         elif kind == "title":
             out.append(f"# {one}")
         elif kind == "heading":
@@ -437,7 +536,7 @@ def markdown_of(bs: list[dict]) -> str:
         elif kind == "list_item":
             out.append(f"- {BULLET.sub('', one)}")
         elif kind == "table":
-            out.append(_table_md([[c["text"] for c in r] for r in b["grid"]]))
+            out.append(_table(b["grid"]))
         elif kind == "fields":
             out.append("\n".join((f"**{p['key']}:** {p['value']}" if p["colon"] else
                                    (f"**{p['key']}** {p['value']}" if p["value"] else f"**{p['key']}**"))

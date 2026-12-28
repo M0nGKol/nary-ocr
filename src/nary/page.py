@@ -87,19 +87,86 @@ def stamp_mask(red: np.ndarray) -> np.ndarray:
     return keep[lab] & red
 
 
+RING_GAPS = (24, 12)      # how red the ring of a round stamp has to be: first clear, then pale ink
+
+
+def round_stamps(gap: np.ndarray, bright: np.ndarray) -> list[tuple[float, float, float]]:
+    """Round red stamps, also pale, broken or partly covered ones: [(x, y, radius)]. gap: red minus the
+    larger of green and blue; bright: the red value. A circle counts when red lies on most of its ring and
+    hardly any just outside it (so a red picture or a coloured panel does not)."""
+    H, W = gap.shape
+    s = min(1.0, 640 / min(H, W))
+    turn = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+    for least in RING_GAPS:
+        red = ((gap >= least) & (bright >= 100)).astype(np.uint8) * 255
+        m = cv2.GaussianBlur(cv2.resize(red, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), (0, 0), 1.2)
+        on, side = m > 70, min(m.shape)
+        if side < 40 or np.count_nonzero(on) < 80:
+            continue
+        found = cv2.HoughCircles(m, cv2.HOUGH_GRADIENT, 1.5, 0.1 * side, param1=120, param2=22,
+                                 minRadius=int(0.045 * side), maxRadius=int(0.16 * side))
+        yy, xx = np.nonzero(on)
+
+        def share(x, y, r, on=on):                         # of the circle's points that are red
+            px, py = np.round(x + r * np.cos(turn)).astype(int), np.round(y + r * np.sin(turn)).astype(int)
+            ok = (px >= 0) & (px < on.shape[1]) & (py >= 0) & (py < on.shape[0])
+            hit = np.zeros(len(turn), bool)
+            hit[ok] = on[py[ok], px[ok]]
+            return hit
+
+        out: list[tuple[float, float, float]] = []
+        for x0, y0, r0 in ([] if found is None else found[0][:40]):
+            tries = ((np.mean(share(x0 + dx, y0 + dy, r - 1.5) | share(x0 + dx, y0 + dy, r) | share(x0 + dx, y0 + dy, r + 1.5)),
+                      x0 + dx, y0 + dy, r) for r in r0 * np.linspace(0.9, 1.12, 12) for dx in (-3, 0, 3) for dy in (-3, 0, 3))
+            v, x, y, r = max(tries, key=lambda t: (t[0], t[3]))
+            inner = np.count_nonzero(np.hypot(xx - x, yy - y) < 0.8 * r) / (np.pi * (0.8 * r) ** 2)
+            if v < 0.74 or not 0.02 < inner < 0.8 or min(share(x, y, k * r).mean() for k in (1.14, 1.2, 1.3, 1.4)) >= 0.2:
+                continue
+            r *= max([k for k in np.linspace(1.04, 1.4, 19) if share(x, y, k * r).mean() >= 0.55], default=1.0)   # the outer ring
+            if all(np.hypot(x - a, y - b) >= 0.6 * max(r, c) for a, b, c in out):
+                out.append((float(x), float(y), float(r)))
+        if out:
+            return [(x / s, y / s, r / s) for x, y, r in out]
+    return []
+
+
+def lift_stamp(out: np.ndarray, rgb: np.ndarray, x: float, y: float, r: float) -> None:
+    """Take a round red stamp off `out`, in place: in its red channel the ink is as bright as paper while
+    black text under it stays dark, so reddish pixels get that channel, scaled so that ink becomes white."""
+    H, W = rgb.shape[:2]
+    R = 1.08 * r + 2
+    x0, y0, x1, y1 = max(0, int(x - R)), max(0, int(y - R)), min(W, int(x + R) + 1), min(H, int(y + R) + 1)
+    part = rgb[y0:y1, x0:x1].astype(np.int16)
+    red, gap = part[:, :, 0], part[:, :, 0] - np.maximum(part[:, :, 1], part[:, :, 2])
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    inside = np.hypot(xx - x, yy - y) <= R
+    ink = inside & (gap >= 30)
+    if np.count_nonzero(ink) < 50:
+        ink = inside & (gap >= 12)
+    if not ink.any():
+        return
+    white = max(120.0, float(np.percentile(red[ink], 35)))
+    pick = inside & (cv2.dilate((gap >= 12).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+    out[y0:y1, x0:x1][pick] = np.clip(red[pick] * 255.0 / white, 0, 255).astype(np.uint8)[:, None]
+
+
 def drop_red(rgb: np.ndarray, only_stamps: bool = False) -> np.ndarray:
     """Copy of an RGB uint8 image with strongly red pixels set to white (only_stamps: only the red
-    pixels of stamp-like shapes, stamp_mask)."""
+    pixels of stamp-like shapes, stamp_mask, and round stamps found by their ring, round_stamps)."""
     r, g, b = (rgb[:, :, i].astype(np.int16) for i in range(3))
-    red = (r >= RED_MIN) & (r - np.maximum(g, b) >= RED_GAP)
+    gap = r - np.maximum(g, b)
+    red = (r >= RED_MIN) & (gap >= RED_GAP)
+    rounds = round_stamps(gap, r) if only_stamps else []
     if only_stamps and red.any():
         red = stamp_mask(red)
-    if not red.any():
+    if not red.any() and not rounds:
         return rgb
     red = cv2.dilate(red.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
     keep = red & ((r + g + b) < 3 * 90)          # dark pixels inside the stamp are black text: keep
     out = rgb.copy()
     out[red & ~keep] = 255
+    for x, y, rad in rounds:
+        lift_stamp(out, rgb, x, y, rad)
     return out
 
 
@@ -264,6 +331,44 @@ def drop_marks(lines: list[dict]) -> list[dict]:
     return out
 
 
+def _color(image) -> np.ndarray:
+    """The page as OpenCV colour (or grey) pixels, upright, transparency on white: for saving parts of it."""
+    from PIL import Image, ImageOps
+    if isinstance(image, (str, Path)):
+        image = ImageOps.exif_transpose(Image.open(image))
+    if isinstance(image, Image.Image):
+        if image.mode in ("RGBA", "LA", "P"):
+            image = image.convert("RGBA")
+            bg = Image.new("RGBA", image.size, "white")
+            bg.alpha_composite(image)
+            image = bg
+        return cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
+    a = np.asarray(image)
+    return to_gray(a) if a.ndim == 3 and a.shape[2] == 4 else a
+
+
+def save_images(image, regions: list[dict], folder: str | Path, name: str = "") -> int:
+    """Cut every picture and figure region out of the page into folder/<name.>figure-1.png and put the
+    path, from the folder above, into the region's `image`. Returns how many were saved."""
+    from .structure import IMAGES
+    folder = Path(folder)
+    img, count = _color(image), dict.fromkeys(IMAGES, 0)
+    for r in sorted(regions, key=lambda r: r["order"]):
+        if r["label"] not in IMAGES or r.get("background"):
+            continue
+        x0, y0, x1, y1 = (round(v) for v in r["box"])
+        part = img[max(0, y0):max(0, y1), max(0, x0):max(0, x1)]
+        if min(part.shape[:2]) < 8:
+            continue
+        count[r["label"]] += 1
+        file = folder / f"{name + '.' if name else ''}{r['label']}-{count[r['label']]}.png"
+        folder.mkdir(parents=True, exist_ok=True)
+        ok, data = cv2.imencode(".png", part)
+        file.write_bytes(data.tobytes())                   # cv2.imwrite cannot write Khmer names on Windows
+        r["image"] = f"{folder.name}/{file.name}"
+    return sum(count.values())
+
+
 def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", markers: bool = True,
                junk: bool = True) -> list[dict]:
     """The page pipeline shared by PageReader and scripts/predict_pages.py: detect, join markers,
@@ -297,6 +402,60 @@ def read_lines(detector, reader, gray: np.ndarray, modality: str = "print", mark
     return drop_marks(out) if junk else out
 
 
+def read_parts(reader, gray: np.ndarray, lines: list[dict], parts: dict, modality: str = "print") -> list[dict]:
+    """Replace lines by parts of them ({line id: [(start, end), ...]}, shares of the length), each read on
+    its own. A line whose parts give no text stays as it was, and so does one that only grew (a single part)
+    when the new text is not longer or much less sure. Ids and order are numbered again."""
+    from .infer import to_height, unsure_spans
+    jobs = []
+    for ln in lines:
+        q = order_quad(ln["polygon"]) if ln["id"] in parts and len(ln["polygon"]) == 4 else None
+        for a, b in parts[ln["id"]] if q is not None else ():
+            p = np.stack([q[0] + (q[1] - q[0]) * a, q[0] + (q[1] - q[0]) * b, q[3] + (q[2] - q[3]) * b, q[3] + (q[2] - q[3]) * a])
+            c = straighten(gray, p)
+            if c is not None:
+                jobs.append((ln["id"], p, to_height(c)))
+    res = reader.read_scored([c for _, _, c in jobs], modality) if jobs else []
+    new: dict[int, list[dict]] = {}
+    for (i, p, _), r in zip(jobs, res):
+        if not is_junk(r["text"], r["confidence"]):
+            new.setdefault(i, []).append({"polygon": np.round(p, 1).tolist(), "text": r["text"],
+                                          "confidence": r["confidence"], "unsure": unsure_spans(r.get("clusters") or [])})
+    for ln in lines:
+        if len(parts.get(ln["id"], ())) == 1 and ln["id"] in new:
+            got = new[ln["id"]][0]
+            if len(got["text"]) <= len(ln["text"]) or got["confidence"] < min(0.6, (ln["confidence"] or 0) - 0.1):
+                del new[ln["id"]]
+    out = [x for ln in sorted(lines, key=lambda x: x["order"]) for x in new.get(ln["id"], [ln])]
+    return [dict(x, id=k, order=k) for k, x in enumerate(out)]
+
+
+def read_missed(reader, gray: np.ndarray, lines: list[dict], quads: list, modality: str = "print",
+                sure: float = 0.6) -> list[dict]:
+    """Read table cells no text line was found in and put them among the lines: after the nearest line on
+    their left in the same row, else before the nearest one on their right. Unsure ones are left out."""
+    from .infer import to_height, unsure_spans
+    jobs = [(q, to_height(c)) for q in quads if (c := straighten(gray, q)) is not None]
+    res = reader.read_scored([c for _, c in jobs], modality) if jobs else []
+    out = sorted(lines, key=lambda x: x["order"])
+    rank = {x["id"]: float(k) for k, x in enumerate(out)}
+    extra = []
+    for (q, _), r in zip(jobs, res):
+        if r["confidence"] < sure or is_junk(r["text"], r["confidence"]) or not any(c.isalnum() for c in r["text"]):
+            continue
+        x0, y0, x1, y1 = _box({"polygon": q})
+        row = [(x, _box(x)) for x in out]
+        row = [(x, b) for x, b in row if min(b[3], y1) - max(b[1], y0) > 0.5 * min(b[3] - b[1], y1 - y0)]
+        left = [(x0 - b[2], rank[x["id"]] + 0.5) for x, b in row if b[2] <= x0 + 2]
+        right = [(b[0] - x1, rank[x["id"]] - 0.5) for x, b in row if b[0] >= x1 - 2]
+        if not left and not right:
+            continue
+        extra.append((min(left or right)[1], x0, {"polygon": np.round(q, 1).tolist(), "text": r["text"], "confidence": r["confidence"],
+                                                  "unsure": unsure_spans(r.get("clusters") or [])}))
+    all_ = [(rank[x["id"]], 0.0, k, x) for k, x in enumerate(out)] + [(a, b, k, x) for k, (a, b, x) in enumerate(extra)]
+    return [dict(x, id=k, order=k) for k, (*_, x) in enumerate(sorted(all_, key=lambda t: t[:3]))]
+
+
 @dataclass
 class Page:
     width: int
@@ -306,7 +465,9 @@ class Page:
     seconds: float = 0.0
     page_number: int | None = None                     # PDF pages, from 1
     legacy_font_suspect: bool = False
-    regions: list[dict] = field(default_factory=list)  # layout=True: {id, label, score, box, order, lines}
+    # layout=True: {id, label, score, box, order, lines, background}, tables with `cells`, captions with
+    # `caption_of`, saved pictures and figures with `image`
+    regions: list[dict] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -455,8 +616,10 @@ class PageReader:
         return self._photo_detector
 
     def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None,
-             red: str | None = None, layout: bool | None = None) -> Page:
-        """red: "auto" removes red stamp-like shapes, "drop" all red ink, "keep" nothing; None: this
+             red: str | None = None, layout: bool | None = None, images: str | Path | None = None,
+             name: str = "") -> Page:
+        """images: a folder to save the layout's pictures and figures in (save_images), as
+        <name>.figure-1.png and so on; to_markdown() then links them. red: "auto" removes red stamp-like shapes, "drop" all red ink, "keep" nothing; None: this
         reader's setting, else the modality's default (RED_DEFAULT). layout: False skips the layout
         detector for this page (None: use it when the reader has one)."""
         t0 = time.perf_counter()
@@ -466,6 +629,7 @@ class PageReader:
         # the layout detector sees stamps (it has a stamp label), so it gets the page with red ink kept
         lgray = (to_gray(image, red="keep") if red != "keep" else gray) if layout is not None else None
         H, W = gray.shape
+        full = gray
         ox = oy = 0
         if region is not None:
             x0, y0, x1, y1 = (round(v) for v in region)
@@ -481,19 +645,39 @@ class PageReader:
                  for k, ln in enumerate(found)]
         regions = []
         if layout is not None:
-            from .structure import attach, clean, grow_tables, main_ids
+            from .structure import attach, clean, grow_tables, link_captions, main_ids
+            from .tables import cells, cuts, missed, short
             found_regions = [dict(r, box=[r["box"][0] + ox, r["box"][1] + oy, r["box"][2] + ox, r["box"][3] + oy])
                              for r in layout(lgray)]
-            regions, lines = attach(lines, grow_tables(lines, clean(found_regions)))
+            found_regions = grow_tables(lines, clean(found_regions))
+            regions, lines = attach(lines, found_regions)
+            parts = {}
+            for r in regions:
+                if r["label"] == "table":
+                    parts.update(cuts([lines[i] for i in r["lines"]], r["box"], full))
+                    for i, p in short([lines[i] for i in r["lines"]], r["box"], full).items():
+                        parts.setdefault(i, p)
+            if parts:                                # a text box over two table cells, or one that is too short
+                lines = read_parts(self.reader, full, lines, parts, modality)
+                regions, lines = attach(lines, found_regions)
+            new = [q for r in regions if r["label"] == "table" for q in missed([lines[i] for i in r["lines"]], r["box"], full)]
+            if new:                                  # cells with ink where the detector found no text
+                lines = read_missed(self.reader, full, lines, new, modality)
+                regions, lines = attach(lines, found_regions)
             main = main_ids(lines, regions)          # a lone box on the desk or keyboard around a photo
             for r in regions:
                 r["background"] = r["id"] not in main
+                if r["label"] == "table":
+                    r["cells"] = cells([lines[i] for i in r["lines"]], r["box"], full)
+            link_captions(lines, regions)
+            if images is not None:
+                save_images(image, regions, images, name)
         return Page(width=W, height=H, lines=lines, regions=regions, seconds=round(time.perf_counter() - t0, 3))
 
     def read_pdf(self, path: str | Path, pages: str | list[int] | None = None, dpi: int = PDF_DPI,
                  text_layer: str = "auto", modality: str = "print", red: str | None = None,
-                 layout: bool | None = None) -> list[Page]:
-        """text_layer: "auto" (use a Khmer text layer when there is one), "never" (always read the
+                 layout: bool | None = None, images: str | Path | None = None, name: str = "") -> list[Page]:
+        """images, name: as in read(), with the page number in the file names. text_layer: "auto" (use a Khmer text layer when there is one), "never" (always read the
         image) or "always" (use any text layer, even one that looks like a legacy font)."""
         try:
             import pypdfium2 as pdfium
@@ -514,7 +698,8 @@ class PageReader:
                 else:
                     t0 = time.perf_counter()
                     img = pg.render(scale=scale).to_pil()
-                    page = self.read(img, modality, red=red, layout=layout)
+                    page = self.read(img, modality, red=red, layout=layout, images=images,
+                                     name=f"{name + '.' if name else ''}p{n}")
                     page.legacy_font_suspect = legacy
                     page.seconds = round(time.perf_counter() - t0, 3)
                 page.page_number = n
@@ -593,16 +778,20 @@ def _default(**kw) -> PageReader:
 
 
 def read_page(image, modality: str = "print", region=None, model=None, detector=None, threads: int = 0,
-              red: str | None = None, layout: bool | str = False) -> Page:
+              red: str | None = None, layout: bool | str = False, images: str | Path | None = None) -> Page:
     """Read one page image (path, PIL image or numpy array). Models load once and are reused.
     red="drop" removes red ink (stamps, seals) before reading. layout=True (v0.3 beta, preview)
-    adds layout regions and structured Markdown."""
-    return _default(model=model, detector=detector, threads=threads, red=red, layout=layout).read(image, modality, region)
+    adds layout regions and structured Markdown; images="out/images" also saves its pictures and
+    figures there."""
+    return _default(model=model, detector=detector, threads=threads, red=red,
+                    layout=layout or images is not None).read(image, modality, region, images=images)
 
 
 def read_pdf(path, pages=None, dpi: int = PDF_DPI, text_layer: str = "auto", model=None, detector=None,
-             threads: int = 0, red: str | None = None, layout: bool | str = False) -> list[Page]:
+             threads: int = 0, red: str | None = None, layout: bool | str = False,
+             images: str | Path | None = None) -> list[Page]:
     """Read a PDF: its Khmer text layer where there is one, otherwise its rendered pages. layout=True
-    (v0.3 beta, preview): regions and structured Markdown for the pages read from the image."""
+    (v0.3 beta, preview): regions and structured Markdown for the pages read from the image, and with
+    images="out/images" their pictures and figures as files."""
     return _default(model=model, detector=detector, threads=threads, red=red,
-                    layout=layout).read_pdf(path, pages, dpi, text_layer)
+                    layout=layout or images is not None).read_pdf(path, pages, dpi, text_layer, images=images)

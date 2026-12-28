@@ -132,16 +132,17 @@ measured for v0.2.0, the v0.2.3 reader is 1% larger):
 
 `layout/layout.onnx` (2.5M parameters, 9.8 MB): CenterNet-style (heat, size and offset maps at stride
 4) on the line detector's backbone, 17 labels, about 0.15 s per A4 page on 2 CPU threads. Used only
-with `layout=True`. Scores (mAP@0.5, the mean AP over labels present):
+with `layout=True`. New in v0.3.0b4. Scores (mAP@0.5, the mean AP over labels present):
 
 | Validation set | Pages | mAP@0.5 | Notes |
 |---|---|---|---|
-| DocLayNet validation (English reports, papers, manuals) | 1,000 | 54.1% | paragraph 89%, table 87%, list item 84%, heading 73%, picture 56%, footer 60%, header 46%, caption 32% |
-| Nary rendered Khmer pages | 300 | 99.2% | look like the training pages: too kind |
+| **Real Khmer pages**, labels checked by hand | 53 | **49.1%** | the detector of v0.3.0b1 to b3 had 24.0% |
 
-Real Khmer pages (60 dev, 40 locked test, hand-labelled) are scored for v0.3.0. On a phone photo of a
-receipt the detector found the title, address block, fields and totals but only part of the item
-table, which the clean-up widened (docs/LAYOUT.md); photos are its weakest area.
+AP@0.5 per label on the real pages: stamp 95.8, table 83.5, footer 70.0, list item 69.5, paragraph 65.4,
+picture 61.7, header 60.7, ornament 52.4, heading 51.4, figure 39.6, caption 36.3, title 34.9, form key 28.7,
+form value 22.4, signature 13.1, footnote 0.0 (one box only). The best of several training runs was chosen on these pages, so
+the number is a little kind; 40 other pages stay locked and are scored once, for v0.3.0. The goal for
+v0.3.0 is 60% over the labels with 10 boxes or more, where this detector has 52.4%.
 
 ## Model
 
@@ -171,8 +172,10 @@ worksheet and symbol lines (STIX Two and DejaVu fonts for the symbols).
 
 Detector: Nary's own rendered pages (khmer-renderer) and Darayut/khmer-textline-dataset v1 and v2 (MIT).
 
-Layout detector (v0.3 beta): DocLayNet v1.2 (IBM, CDLA-Permissive-1.0; every third training page) and
-Nary's own rendered Khmer pages with region labels (6,000; the renderer code is private).
+Layout detector (v0.3 beta): DocLayNet v1.2 (IBM, CDLA-Permissive-1.0; every third training page), Nary's own
+rendered Khmer pages with region labels (27,000; the renderer code is private), and 294 real pages from
+[Open Development Cambodia](https://data.opendevelopmentcambodia.net) (CC BY and CC BY-SA; 256 for training, 38
+for validation), with region labels drafted by an AI model and checked by hand. The pages are not redistributed.
 
 Test sets, never used for training or for choosing settings: KHOB (EKYC Solutions with Prudential
 Life Assurance Cambodia and Paragon International University) and KhmerEduDoc test_setA/test_setB.
@@ -192,8 +195,9 @@ wild_khmer, and to every dataset author listed above.
   care; a photo detector is planned for v0.4.
 - Night photos (13% line CER) and free handwriting (Thareah, 23%) are still the reader's weakest areas.
 - **Tables** come out as rows of cells in reading order without `layout`. With `layout=True` (beta)
-  tables get rows and columns from line positions, but no merged cells, and the layout detector can
-  miss a table or a field, above all in photos; it is not yet scored on real Khmer pages.
+  tables get real cells from their drawn lines or column gaps, with merged cells. Digits under a stamp can
+  still be read wrongly with high confidence. The layout detector misses most signatures and form fields, and
+  can miss a table, above all in photos.
 - **Maths:** symbols are read as Unicode (x², H₂O, ①, ±, ≤, →); the layout of formulas (fractions,
   roots over several characters, matrices) is not. LaTeX output is planned with document parsing.
 - **Legacy-font PDFs** are read from the image; converting Limon/ABC text layers is planned.
