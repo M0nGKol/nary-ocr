@@ -20,6 +20,8 @@ Without `gray` (a PDF text layer) only the second way is used.
 from __future__ import annotations
 
 import re
+import zlib
+from copy import deepcopy
 
 import cv2
 import numpy as np
@@ -28,6 +30,7 @@ SIDE = 1400             # the table is looked at with its long side at most this
 KHMER = re.compile(r"[\u1780-\u17d3]")
 LATIN = re.compile(r"[A-Za-z]")
 BULLET = re.compile(r"[-\u2013\u2022\u25cf\u25aa]\s?[^\W\d]|[0-9\u17e0-\u17e9]{1,2}[.)]\s")     # "- item", "2. item"
+RULE = re.compile(r"^\s*(?:[.\u2026\u00b7_][\s.\u2026\u00b7_]*|[-=~*][\s\-=~*]{2,})$")      # a separator read as text ("-" is a value)
 DIGIT = re.compile(r"[0-9\u17e0-\u17e9]")
 
 
@@ -42,11 +45,12 @@ def cells(lines: list[dict], box=None, gray: np.ndarray | None = None) -> list[d
     texts = [x["text"] for x in items]
     rules = None
     if gray is not None and box is not None:
-        quads, rules, h = _rules(quads, box, gray)
-        if rules is not None:
-            got = _drawn(quads, texts, rules, h)
-            if got is not None:
-                return _named(*got[:3], ids, texts)
+        quads, rules, h, got = _grid(quads, texts, box, gray)
+        if got is not None:
+            return _named(*got[:3], ids, texts)
+    keep = [k for k, t in enumerate(texts) if not RULE.match(t)]      # a dotted line across the table fills no column
+    if 1 < len(keep) < len(texts):
+        quads, ids, texts = ([v[k] for k in keep] for v in (quads, ids, texts))
     return _named(*_gaps(quads, texts, rules), ids, texts)
 
 
@@ -191,19 +195,110 @@ def missed(lines: list[dict], box, gray: np.ndarray) -> list[np.ndarray]:
     items = [x for x in lines if (x.get("text") or "").strip()]
     if len(items) < 4:
         return []
-    quads, rules, h = _rules([_quad(x["polygon"]) for x in items], box, gray)
-    got = _drawn(quads, [x["text"] for x in items], rules, h) if rules is not None else None
+    quads, rules, h, got = _grid([_quad(x["polygon"]) for x in items], [x["text"] for x in items], box, gray)
     if got is None:
         return []
+    look = _inks(quads, rules, h)
+    return [b for q in got[3] for b in look(q)]
+
+
+def gaps(lines: list[dict], box, gray: np.ndarray) -> list[np.ndarray]:
+    """Text in the open cells of a table without drawn cells, where no text line was found (a lone "1" under
+    "Quantity"): four corners on the page for each. Only ink as high and nearly as dark as the table's print."""
+    items = [x for x in lines if (x.get("text") or "").strip() and not RULE.match(x["text"])]
+    if len(items) < 4:
+        return []
+    page = [_quad(x["polygon"]) for x in items]
+    quads, rules, h, got = _grid(page, [x["text"] for x in items], box, gray)
+    if got is not None or rules is None:
+        return []
+    cs = _gaps(quads, [x["text"] for x in items], rules)[0]
     x0, y0, s = rules[5]
-    lined = cv2.dilate(cv2.bitwise_or(rules[0], rules[1]), np.ones((3, 3), np.uint8))
-    ink = cv2.bitwise_and(rules[4], cv2.bitwise_not(lined))
     high = float(np.median([_height(q) for q in quads]))
+    ink = _ink(rules, high)
+    H, W = ink.shape
+    dark = _darkness(gray, rules, high)
+    print_ = np.zeros_like(ink)
+    for q in quads:
+        cv2.fillConvexPoly(print_, np.round(q).astype(np.int32), 255)
+    least = 0.6 * _depth(dark, cv2.bitwise_and(print_, ink))
+    n, lab, stat, _ = cv2.connectedComponentsWithStats(cv2.bitwise_and(ink, cv2.bitwise_not(print_)), connectivity=8)
+    cols: dict = {}
+    for r, c, a, w, its in cs:
+        if w == 1:
+            cols.setdefault(c, []).extend(its)
     out = []
-    for q in got[3]:
+    for r in sorted({c[0] for c in cs}):
+        row = [c for c in cs if c[0] <= r < c[0] + c[2] and c[4]]
+        if len(row) < 2 or any(c[2] > 1 for c in row):
+            continue
+        have = {k for c in row for k in range(c[1], c[1] + c[3])}
+        first = [min(c[4], key=lambda i: quads[i][:, 1].mean()) for c in row]     # each cell's first line
+        for c, its in cols.items():
+            if c in have or len(its) < 1:
+                continue
+            u, v = min(quads[i][:, 0].min() for i in its) - 0.5 * high, max(quads[i][:, 0].max() for i in its) + 0.5 * high
+            near = min(first, key=lambda i: abs(quads[i][:, 0].mean() - (u + v) / 2))
+            q = quads[near]
+            slope = (q[1, 1] - q[0, 1]) / max(1.0, q[1, 0] - q[0, 0])
+            mid = float(q[:, 1].mean() + slope * ((u + v) / 2 - q[:, 0].mean()))
+            good = [i for i in range(1, n) if u <= stat[i, 0] and stat[i, 0] + stat[i, 2] <= v and 0.35 * high < stat[i, 3] < 1.3 * high and
+                    abs(stat[i, 1] + stat[i, 3] / 2 - mid) < 0.35 * high and _depth(dark, lab == i) > least]
+            if good:
+                a, b = min(stat[i, 0] for i in good) - 0.25 * high, min(stat[i, 1] for i in good) - 0.2 * high
+                c_, d = max(stat[i, 0] + stat[i, 2] for i in good) + 0.25 * high, max(stat[i, 1] + stat[i, 3] for i in good) + 0.2 * high
+                out.append((np.float32([[a, b], [c_, b], [c_, d], [a, d]]) / s + np.float32([x0, y0])).astype(np.float32))
+    return out
+
+
+def _darkness(gray, rules, high: float) -> np.ndarray:
+    """How much darker than the paper around it each pixel is."""
+    x0, y0, s = rules[5]
+    H, W = rules[4].shape
+    k = (int(high) | 1,) * 2
+    page = cv2.resize(gray[y0:y0 + int(np.ceil(H / s)), x0:x0 + int(np.ceil(W / s))], (W, H), interpolation=cv2.INTER_AREA)
+    return (cv2.blur(cv2.morphologyEx(page, cv2.MORPH_CLOSE, np.ones(k, np.uint8)), k).astype(np.int16) - page).clip(0)
+
+
+def _depth(dark: np.ndarray, mask) -> float:
+    v = dark[mask > 0]
+    return float(np.percentile(v, 75)) if len(v) > 5 else 0.0
+
+
+def loose(lines: list[dict], box, gray: np.ndarray, sure: float = 0.9) -> dict:
+    """Texts alone in a cell of a drawn grid whose box cuts their ink, for unsure ones also a little:
+    {line id: four new corners}."""
+    items = [x for x in lines if (x.get("text") or "").strip()]
+    if len(items) < 4:
+        return {}
+    quads, rules, h, got = _grid([_quad(x["polygon"]) for x in items], [x["text"] for x in items], box, gray)
+    if got is None:
+        return {}
+    look = _inks(quads, rules, h)
+    x0, y0, s = rules[5]
+    out = {}
+    for i, q in got[4].items():
+        if len(found := look(q)) == 1:
+            b = found[0]
+            a, c = _quad(items[i]["polygon"]), _quad(b)
+            ht = _height(c)
+            over = [a[:, 0].min() - c[:, 0].min(), a[:, 1].min() - c[:, 1].min(), c[:, 0].max() - a[:, 0].max(), c[:, 1].max() - a[:, 1].max()]
+            if (0.05 if items[i].get("confidence", 1.0) < sure else 0.15) * ht < max(over) < 1.5 * ht:
+                out[items[i]["id"]] = b
+    return out
+
+
+def _inks(quads, rules, h):
+    """cell corners -> [four corners on the page around each line of ink]: one line, or a few under each other
+    ("Khmer / English"); nothing when the ink is no text."""
+    x0, y0, s = rules[5]
+    high = float(np.median([_height(q) for q in quads]))
+    ink = _ink(rules, high)
+
+    def look(q):
         w, t = np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[3] - q[0])
         if w < 0.6 * h or t < 0.8 * h or t > 4 * h:
-            continue
+            return []
         pad = 2
         M = cv2.getPerspectiveTransform(q.astype(np.float32), np.float32([[0, 0], [w, 0], [w, t], [0, t]]))
         cell = cv2.warpPerspective(ink, M, (int(w), int(t)), flags=cv2.INTER_NEAREST)
@@ -211,14 +306,64 @@ def missed(lines: list[dict], box, gray: np.ndarray) -> list[np.ndarray]:
         n, _, stat, _ = cv2.connectedComponentsWithStats(cell, connectivity=8)
         good = [i for i in range(1, n) if stat[i, 3] >= 0.3 * high and stat[i, 4] >= 0.02 * high * high and stat[i, 3] < 1.4 * high]
         if not good or np.count_nonzero(cell) > 0.35 * cell.size:
-            continue
-        a, b = min(stat[i, 0] for i in good), min(stat[i, 1] for i in good)
-        c, d = max(stat[i, 0] + stat[i, 2] for i in good), max(stat[i, 1] + stat[i, 3] for i in good)
-        if d - b > 1.6 * high or d - b < 0.35 * high:
-            continue
-        m = 0.12 * (d - b)
-        back = cv2.perspectiveTransform(np.float32([[[a - m, b - m], [c + m, b - m], [c + m, d + m], [a - m, d + m]]]), np.linalg.inv(M))[0]
-        out.append(back / s + np.float32([x0, y0]))
+            return []
+        rows, big = [], sorted(good, key=lambda i: stat[i, 1])
+        for i in big:                                      # letters that share some height are one line
+            u, v = stat[i, 1], stat[i, 1] + stat[i, 3]
+            if rows and u < rows[-1][1] - 0.1 * high:
+                rows[-1] = [rows[-1][0], max(v, rows[-1][1]), rows[-1][2] + [i]]
+            else:
+                rows.append([u, v, [i]])
+        if len(rows) > 1 and rows[-1][1] - rows[0][0] <= 1.6 * high:
+            rows = [[rows[0][0], rows[-1][1], big]]
+        if len(rows) > 3 or any(not 0.35 * high <= v - u <= 1.6 * high for u, v, _ in rows):
+            return []
+        out = []
+        for u, v, its in rows:
+            a, c = min(stat[i, 0] for i in its), max(stat[i, 0] + stat[i, 2] for i in its)
+            m = 0.12 * (v - u)
+            back = cv2.perspectiveTransform(np.float32([[[a - m, u - m], [c + m, u - m], [c + m, v + m], [a - m, v + m]]]), np.linalg.inv(M))[0]
+            out.append(back / s + np.float32([x0, y0]))
+        return out
+    return look
+
+
+def _ink(rules, high: float) -> np.ndarray:
+    """What is printed or written, without the table's lines. A stroke as short as a letter is no line ("1")."""
+    n, lab, stat, _ = cv2.connectedComponentsWithStats(rules[1], connectivity=8)
+    up = np.isin(lab, [i for i in range(1, n) if stat[i, 3] > 2.2 * high]).astype(np.uint8) * 255
+    return cv2.bitwise_and(rules[4], cv2.bitwise_not(cv2.dilate(cv2.bitwise_or(rules[0], up), np.ones((3, 3), np.uint8))))
+
+
+def unread(lines: list[dict], box, gray: np.ndarray) -> list[list[float]]:
+    """Boxes of what is written in cells that have no text (handwriting the reader could not read), as dark as
+    the table's print at least by half: folds and shadows are left out."""
+    items = [x for x in lines if (x.get("text") or "").strip()]
+    if len(items) < 4:
+        return []
+    quads, rules, h, got = _grid([_quad(x["polygon"]) for x in items], [x["text"] for x in items], box, gray)
+    if got is None:
+        return []
+    x0, y0, s = rules[5]
+    high = float(np.median([_height(q) for q in quads]))
+    ink = _ink(rules, high)
+    dark = _darkness(gray, rules, high)
+    print_ = np.zeros_like(ink)
+    for q in quads:
+        cv2.fillConvexPoly(print_, np.round(q).astype(np.int32), 255)
+    least = 0.5 * _depth(dark, cv2.bitwise_and(print_, ink))
+    out = []
+    for q in got[3]:
+        cell = np.zeros_like(ink)
+        c = q.mean(0)
+        cv2.fillConvexPoly(cell, np.round(c + (q - c) * 0.97).astype(np.int32), 255)
+        n, lab, stat, _ = cv2.connectedComponentsWithStats(cv2.bitwise_and(ink, cell), connectivity=8)
+        good = [i for i in range(1, n) if stat[i, 3] >= 0.5 * high and stat[i, 4] >= 0.05 * high * high and _depth(dark, lab == i) > least]
+        if good:
+            a, b = min(stat[i, 0] for i in good), min(stat[i, 1] for i in good)
+            c_, d = max(stat[i, 0] + stat[i, 2] for i in good), max(stat[i, 1] + stat[i, 3] for i in good)
+            m = 0.15 * high
+            out.append([round(float(v), 1) for v in ((a - m) / s + x0, (b - m) / s + y0, (c_ + m) / s + x0, (d + m) / s + y0)])
     return out
 
 
@@ -281,6 +426,15 @@ def _look(cs: list[tuple], flat: list[tuple], room: dict) -> dict:
     drawn = any(v[2] is not None for v in room.values())
     lo = {c: float(np.median(v) if drawn else min(v)) for c, v in lefts.items()}
     hi = {c: float(np.median(v) if drawn else max(v)) for c, v in rights.items()}
+    even = {}
+    if not drawn:                                          # no cell sides to compare with: the side most of a column shares
+        for c in lo:
+            b = [(min(flat[i][0] for i in its), max(flat[i][2] for i in its)) for r, k, _, w, its in cs if k == c and w == 1 and its and r > 0]
+            if len(b) > 1:
+                x = np.array(b)
+                off = [float(np.abs(v - np.median(v)).mean()) for v in (x[:, 0], x[:, 1], x.mean(1))]
+                off[c > 0 and c == max(lo)] -= 0.15 * h            # when in doubt: amounts in the last column right, others left
+                even[c] = "left" if off[0] <= min(off) else "right" if off[1] <= off[2] else "center"
     out, votes = {}, {}
     for r, c, _, w, its in cs:
         if not its or c not in lo or c + w not in hi:
@@ -295,6 +449,8 @@ def _look(cs: list[tuple], flat: list[tuple], room: dict) -> dict:
                 l_, r_ = np.ptp([flat[i][0] for i in its]), np.ptp([flat[i][2] for i in its])
                 if l_ < 0.25 * h < r_ and a < 1.5 * h:
                     align = "left"
+        if w == 1 and not drawn and r > 0 and (c in even or c == 0):
+            align = even.get(c, "left")
         valign = None
         if (r, c) in room and room[r, c][0] is not None:
             up, down = min(flat[i][1] for i in its) - room[r, c][0], room[r, c][1] - max(flat[i][3] for i in its)
@@ -332,8 +488,38 @@ def _height(q: np.ndarray) -> float:
 
 # --- drawn lines ---------------------------------------------------------------------------------------
 
-def _rules(quads, box, gray):
-    """The table's ruling lines: (quads in crop pixels, (horizontal mask, vertical mask), text height)."""
+_LAST: list = [None]                                       # the last table looked at: its key and its grid
+
+
+def _grid(quads, texts, box, gray):
+    """`_find_grid`, remembered: each step of a table (missed text, cut text, cells) asks for the same grid."""
+    key = (b"".join(np.asarray(q, np.float32).tobytes() for q in quads), tuple(texts), tuple(float(v) for v in box),
+           gray.shape, zlib.crc32(np.ascontiguousarray(gray)))
+    last = _LAST[0]
+    if last is None or last[0] != key:
+        last = _LAST[0] = key, _find_grid(quads, texts, box, gray)
+    q, rules, h, got = last[1]
+    return [x.copy() for x in q], rules, h, deepcopy(got)
+
+
+def _find_grid(quads, texts, box, gray):
+    """The drawn grid: (quads in crop pixels, lines, text height, cells or None). Forms with a thick frame or
+    with a smaller box under the grid (an invoice's total) are read a second way."""
+    new, rules, h = _rules(quads, box, gray)
+    if rules is None:
+        return new, None, h, None
+    got = _drawn(new, texts, rules, h)
+    new2, rules2, h2 = _rules(quads, box, gray, frame=True)
+    if _hangs(rules2, h2) or got is None and _walls(rules2, h2) >= 3:
+        other = _drawn(new2, texts, rules2, h2, body=True)
+        if other is not None and not _odd(other[0]) and (got is None or _odd(got[0])):   # only for a clean grid
+            return new2, rules2, h2, other
+    return new, rules, h, got
+
+
+def _rules(quads, box, gray, frame: bool = False):
+    """The table's ruling lines: (quads in crop pixels, (horizontal mask, vertical mask), text height).
+    frame: lines thicker than usual count too."""
     H, W = gray.shape[:2]
     pts = np.concatenate(quads)
     x0, y0 = min(box[0], pts[:, 0].min()), min(box[1], pts[:, 1].min())
@@ -362,6 +548,8 @@ def _rules(quads, box, gray):
         long_ = cv2.morphologyEx(cv2.morphologyEx(thick, cv2.MORPH_CLOSE, k(gap, 1)), cv2.MORPH_OPEN, k(length, 1))
         # of a solid area (a black heading, a photo) only the outline is a line
         solid = cv2.morphologyEx(long_, cv2.MORPH_OPEN, np.ones((max(6, int(0.45 * h)),) * 2, np.uint8))
+        if frame:
+            solid = _areas(solid, h)
         if not solid.any():
             return long_
         out = cv2.bitwise_and(long_, cv2.bitwise_not(cv2.dilate(solid, np.ones((3, 3), np.uint8))))
@@ -383,8 +571,75 @@ def _rules(quads, box, gray):
     return quads, (flat, up, step, tall, raw, (x0, y0, s)), h
 
 
-def _drawn(quads, texts, rules, h):
-    """Cells as the closed areas between the drawn lines, or None when the table has no such grid."""
+def _areas(solid: np.ndarray, h: float) -> np.ndarray:
+    """Without the thin parts: a frame printed thicker than the inner lines is a line all the same."""
+    if not solid.any():
+        return solid
+    n, lab = cv2.connectedComponents(solid, connectivity=8)
+    deep = cv2.distanceTransform(cv2.copyMakeBorder(solid, 1, 1, 1, 1, cv2.BORDER_CONSTANT), cv2.DIST_L2, 3)[1:-1, 1:-1]
+    thick = np.zeros(n)
+    np.maximum.at(thick, lab.ravel(), deep.ravel())
+    thick[0] = np.inf
+    return cv2.bitwise_and(solid, np.where(2 * thick[lab] < 0.8 * h, 0, 255).astype(np.uint8))
+
+
+def _corners(flat: np.ndarray, width: float) -> np.ndarray | None:
+    """The ends of the first and the last line that run over most of the width: the grid's corners when a
+    smaller box hangs on it."""
+    n, lab, stat, _ = cv2.connectedComponentsWithStats(cv2.dilate(flat, np.ones((3, 9), np.uint8)), connectivity=8)
+    wide = [i for i in range(1, n) if stat[i, 2] > 0.8 * width]
+    if len(wide) < 3:
+        return None
+    ends = []
+    for i in (min(wide, key=lambda i: stat[i, 1] + stat[i, 3] / 2), max(wide, key=lambda i: stat[i, 1] + stat[i, 3] / 2)):
+        x, y, w, t = stat[i, :4]
+        part = lab[y:y + t, x:x + w] == i
+        m = max(4, w // 40)
+        ends.append([(x + a, y + float(np.nonzero(part[:, c])[0].mean())) for a, c in ((0, slice(0, m)), (w - 1, slice(w - m, w)))])
+    (a, b), (d, c) = ends
+    return np.float32([a, b, c, d])
+
+
+def _walls(rules, h: float) -> int:
+    """How many vertical lines run over most of the table's height."""
+    ys = np.flatnonzero(rules[0].any(1))
+    if not len(ys):
+        return 0
+    n, _, stat, _ = cv2.connectedComponentsWithStats(cv2.dilate(rules[1], np.ones((max(3, int(0.6 * h)) | 1, 3), np.uint8)), connectivity=8)
+    return int((stat[1:, 3] > 0.7 * (ys[-1] - ys[0])).sum())
+
+
+def _odd(cs: list[tuple]) -> bool:
+    """Not a clean grid: merged cells, rows without text above the first text, or gaps (but in the last row)."""
+    rows, cols = max(c[0] + c[2] for c in cs), max(c[1] + c[3] for c in cs)
+    return any(c[2] > 1 or c[3] > 1 for c in cs) or min((c[0] for c in cs if c[4]), default=0) > 0 or \
+        len({c[:2] for c in cs if c[0] < rows - 1}) < (rows - 1) * cols
+
+
+def _hangs(rules, h: float) -> bool:
+    """A box under the last long line, at one side of the grid only: its bottom is much shorter than the grid is wide."""
+    flat, up = rules[:2]
+    e = max(3, int(0.45 * h)) | 1
+    mask = cv2.bitwise_or(cv2.dilate(flat, np.ones((1, e), np.uint8)), cv2.dilate(up, np.ones((e, 1), np.uint8)))
+    n, lab, stat, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    if n < 2:
+        return False
+    big = 1 + int(np.argmax(stat[1:, 2] * stat[1:, 3]))
+    own = (lab == big).astype(np.uint8) * 255
+    c = _corners(cv2.bitwise_and(flat, own), stat[big, 2])
+    if c is None:
+        return False
+    ys, xs = np.nonzero(own)
+    low = c[3, 1] + (c[2, 1] - c[3, 1]) * (xs - c[3, 0]) / max(1.0, c[2, 0] - c[3, 0])
+    under = ys > low + 1.2 * h
+    return bool(under.sum() > 4 * h and np.ptp(xs[under]) < 0.7 * stat[big, 2] and
+                (cv2.bitwise_and(flat, own)[ys[under], xs[under]] > 0).sum() > 1.5 * h)
+
+
+def _drawn(quads, texts, rules, h, body: bool = False):
+    """Cells as the closed areas between the drawn lines, or None when the table has no such grid.
+    body: straighten with the long lines only, and leave text out that stands beside a box under the grid; a
+    label right next to that box is its cell."""
     flat, up = rules[:2]
     if not up.any() or not flat.any():
         return None
@@ -415,15 +670,40 @@ def _drawn(quads, texts, rules, h):
         v = area[p[:, 1], p[:, 0]]
         v = v[v > 0]
         owner.append(int(np.bincount(v).argmax()) if len(v) else 0)
-    pairs = _beside(quads)
+    src = _corners(flat, bw) if body else None
+    out_ = []                                              # texts that are not in the grid
+    if src is not None:
+        W_, T_ = float(np.linalg.norm(src[1] - src[0])), float(np.linalg.norm(src[3] - src[0]))
+        M = cv2.getPerspectiveTransform(src, np.float32([[0, 0], [W_, 0], [W_, T_], [0, T_]]))
+        for k in set(owner) - {0}:                         # closed by no line on one side: the hull runs across it
+            cont = max(cv2.findContours((area == k).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=len)
+            g = cv2.perspectiveTransform(cont.astype(np.float32), M)[:, 0]
+            if g[:, 1].min() > T_ - h and cv2.contourArea(g) < 0.8 * np.ptp(g[:, 0]) * np.ptp(g[:, 1]):
+                out_ += [i for i, o in enumerate(owner) if o == k]
+                area[area == k] = 0
+        out_ += [i for i, o in enumerate(owner) if o == 0 and cv2.perspectiveTransform(quads[i].mean(0)[None, None], M)[0, 0, 1] > T_]
+        for i in out_:
+            owner[i] = 0
+        stat2 = stat2.copy()
+        mid = cv2.perspectiveTransform((stat2[:, :2] + stat2[:, 2:4] / 2).astype(np.float32)[None], M)[0]
+        gone = [k for k in range(1, n) if not (area == k).any() or mid[k, 1] < 0]
+        stat2[gone, 2:] = 0
+        owner = [0 if o in gone else o for o in owner]
+    elif body:
+        return None
+    lost = set(out_)
+    if body and owner.count(0) > len(lost):
+        return None
+    pairs = [(a, b) for a, b in _beside(quads) if a not in lost and b not in lost]
     if sum(owner[a] != owner[b] and owner[a] and owner[b] for a, b in pairs) < max(1, 0.6 * len(pairs)):
         return None
-    if len(set(owner) - {0}) < 3 or owner.count(0) > 0.15 * len(owner):
+    if len(set(owner) - {0}) < 3 or owner.count(0) - len(lost) > 0.15 * (len(owner) - len(lost)):
         return None
     # straighten with the grid's corners, then read rows and columns off the areas' edges
     p = np.stack([xs, ys], 1).astype(np.float32)
     s, d = p[:, 0] + p[:, 1], p[:, 0] - p[:, 1]
-    src = np.float32([p[s.argmin()], p[d.argmax()], p[s.argmax()], p[d.argmin()]])
+    if src is None:
+        src = np.float32([p[s.argmin()], p[d.argmax()], p[s.argmax()], p[d.argmin()]])
     w = float(max(np.linalg.norm(src[1] - src[0]), np.linalg.norm(src[2] - src[3])))
     t = float(max(np.linalg.norm(src[3] - src[0]), np.linalg.norm(src[2] - src[1])))
     if w < 2 * h or t < h:
@@ -431,6 +711,8 @@ def _drawn(quads, texts, rules, h):
     M = cv2.getPerspectiveTransform(src, np.float32([[0, 0], [w, 0], [w, t], [0, t]]))
     boxes = {}
     used = set(owner) - {0}
+    if src is not None and body:
+        used |= {k for k in range(1, n) if stat2[k, 2] > 2 * h and stat2[k, 3] > h and mid[k, 1] > T_}
     for k in range(1, n):
         x, y, cw, ch = stat2[k, :4]
         if k not in used and (cw < 0.6 * h or ch < 0.6 * h or stat2[k, 4] < 0.4 * cw * ch):
@@ -467,13 +749,25 @@ def _drawn(quads, texts, rules, h):
         out.append((r0, c0, r1 - r0, c1 - c0, its))
         kept.append(k)
     for i, o in enumerate(owner):                          # text outside every area: the nearest cell
-        if not o:
+        if not o and i not in lost:
             c = quads[i].mean(0)[None, None]
             x, y = cv2.perspectiveTransform(c.astype(np.float32), M)[0, 0]
             j = min(range(len(out)), key=lambda j: _away(_box_of(boxes[kept[j]]), x, y))
             out[j][4].append(i)
     mids = {i: cv2.perspectiveTransform(quads[i].mean(0)[None, None].astype(np.float32), M)[0, 0] for i in range(len(quads))}
     out = _split_rows(_squeeze(_split_areas(out, xs_, ys_, mids, quads)), quads, texts)
+    for i in out_:                                         # "Total" beside its box
+        g = cv2.perspectiveTransform(quads[i][None].astype(np.float32), M)[0]
+        y = float(g[:, 1].mean())
+        for r, c, a, _, its in list(out):
+            if c > 0 and ys_[r] < y < ys_[r + a] and g[:, 0].min() > xs_[c - 1] - 0.5 * h and g[:, 0].max() < xs_[c] + 0.5 * h and \
+                    not any(i_ in its for i_ in out_):
+                same = next((x for x in out if x[:2] == (r, c - 1)), None)
+                if same is None:
+                    out.append((r, c - 1, a, 1, [i]))
+                elif all(j in lost for j in same[4]) and same[4]:
+                    same[4].append(i)
+                break
     home = {i: k for k, c in enumerate(out) for i in c[4]}
     if sum(home[a] == home[b] for a, b in pairs) > 0.08 * len(pairs):
         return None
@@ -495,8 +789,10 @@ def _drawn(quads, texts, rules, h):
             x0, y0, x1, y1 = _box_of(boxes[k])
             room[at[0]] = (y0, y1, x0, x1)
     empty = [cv2.perspectiveTransform(np.float32([[[a, b], [c, b], [c, d], [a, d]]]), np.linalg.inv(M))[0]
-             for k, (a, b, c, d) in ((k, _box_of(boxes[k])) for k in boxes if k not in used)]
-    return out, flat, room, empty
+             for k, (a, b, c, d) in ((k, _box_of(boxes[k])) for k in boxes if not its_of(k))]
+    alone = {seen_[0]: cv2.perspectiveTransform(np.float32([[[a, b], [c, b], [c, d], [a, d]]]), np.linalg.inv(M))[0]
+             for k in used for seen_ in [its_of(k)] if len(seen_) == 1 and k in boxes for a, b, c, d in [_box_of(boxes[k])]}
+    return out, flat, room, empty, alone
 
 
 def _split_areas(cs, xs, ys, mids, quads):

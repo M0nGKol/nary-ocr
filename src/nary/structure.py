@@ -6,6 +6,7 @@ reader finds and reads the text lines. This module puts the two together:
     regions = clean(regions)                 # merge boxes that are the same region found twice
     regions = grow_tables(lines, regions)    # a table box that caught only part of the table
     regions, lines = attach(lines, regions)  # each line to the region it sits in, regions in reading order
+    mark_lists(lines, regions)               # a "paragraph" that starts with a list marker is a list item
     markdown(lines, regions)                 # headings, lists, table rows, form fields
 
 Nothing is dropped: a line outside every region keeps its place in the reading order as a plain
@@ -36,6 +37,18 @@ BACKGROUND_CHARS = 12   # ... "short": at most this many characters (keyboard ke
 FILLER = re.compile(r"^[\s.\u2026\u00b7_\-=~*]+$")    # dotted or dashed separator lines read as text
 SPECKS = re.compile(r"([0-9\u17e0-\u17e9])\s*(?:\u2026|\.{2,})$")   # a number, then specks read as dots
 BULLET = re.compile(r"^[-\u2013\u2022\u25cf\u25aa\u25e6\u00b7*]\s*")  # a list item's own bullet (we write "- ")
+# The start of a list item: a bullet, a circled number, or a short number, roman number or letter and
+# then . ) - or ៖ ("១.", "(2)", "IV-", "ក."). Not a decimal or a date (១.៥, 12-10-2026), an abbreviation
+# (គ.ជ.ប, U.S.) or a word with a hyphen (e-mail, X-ray).
+_KH, _NUM, _END = "\u1780-\u17a2", "0-9\u17e0-\u17e9", "[.)\\-\u2013\u17d6]"
+LIST_START = re.compile(
+    r"^\s*(?:"
+    "[\u2022\u25cf\u25cb\u25a0\u25a1\u25aa\u25ab\u25c6\u25c7\u2605\u2713\u27a2\u2460-\u2473]"
+    rf"|[-\u2013*]\s*(?![{_NUM}\s.\u2026*-])(?=.)"
+    rf"|\(?[{_NUM}]{{1,2}}\s*{_END}(?!\s*[{_NUM}])"
+    rf"|\(?[{_KH}]\s*{_END}(?!\s*[{_KH}]\s*\.)"
+    rf"|\(?(?:[IVX]{{1,4}}|[A-Za-z])\s*{_END}(?![A-Za-z0-9])"
+    r")")
 VALUE_START = re.compile(r"^\s*[:\uff1a]\s*")          # "Store  : IFL" read as two lines
 LEADERS = re.compile(r"^\s*(?:\u2026|\.{3,})[\s.\u2026]*|[\s.\u2026]*(?:\u2026|\.{3,})\s*$")   # dots left and right of an answer
 OVER_TEXT = ("stamp", "signature", "ornament")
@@ -201,6 +214,35 @@ def attach(lines: list[dict], regions: list[dict], cover: float = LINE_COVER) ->
         if ln["region"] is not None:
             ln["region"] = new_id[ln["region"]]
     return out, lines
+
+
+def part_footer(lines: list[dict], regions: list[dict]) -> list[dict]:
+    """A table box that runs into the footer under it: the line both hold goes to the footer."""
+    regions = [dict(r, box=list(r["box"])) for r in regions]
+    for f in (r for r in regions if r["label"] == "footer"):
+        for t in (r for r in regions if r["label"] == "table"):
+            if not t["box"][1] < f["box"][1] < t["box"][3] < f["box"][3]:
+                continue
+            both = [b for b in map(line_box, lines) if min(b[3], f["box"][3]) - max(b[1], f["box"][1]) >= 0.4 * (b[3] - b[1]) and
+                    min(b[2], f["box"][2]) - max(b[0], f["box"][0]) >= 0.6 * (b[2] - b[0]) and t["box"][1] < (b[1] + b[3]) / 2 < t["box"][3]]
+            row = [b for b in map(line_box, lines) for c in both if min(b[3], c[3]) - max(b[1], c[1]) > 0.5 * (c[3] - c[1])]
+            if len(both) == len(row) == 1:               # alone in its row: a row of cells stays in the table
+                f["box"][1] = both[0][1]
+                rows = [b[3] for b in map(line_box, lines) if t["box"][1] < (b[1] + b[3]) / 2 < (both[0][1] + both[0][3]) / 2 and b != both[0]]
+                t["box"][3] = max([f["box"][1], *rows])
+    return regions
+
+
+def mark_lists(lines: list[dict], regions: list[dict]) -> None:
+    """A paragraph whose text starts with a list marker (LIST_START) becomes a list item: the layout
+    detector takes a long numbered item for a paragraph, the text says what it is. Only paragraphs: a
+    numbered heading stays a heading. Changes the regions of attach() in place."""
+    by_id = {x["id"]: x for x in lines}
+    for r in regions:
+        if r["label"] == "paragraph" and r["lines"]:
+            first = by_id.get(r["lines"][0])
+            if first and LIST_START.match(first.get("text") or ""):
+                r["label"] = "list_item"
 
 
 def link_captions(lines: list[dict], regions: list[dict], near: float = 3.0) -> None:

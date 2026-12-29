@@ -52,9 +52,9 @@ figure as a file. The text is the same, except in tables and form fields, where 
 
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,
 forms, letter headers), and the line reader reads each one. `confidence` is the chance that the line
-is read right ([docs/CONFIDENCE.md](docs/CONFIDENCE.md)). PDF pages with a Khmer text layer use it
-directly; other pages, and text layers that look like legacy fonts (Limon, ABC), are read from the
-image. Page scores: [docs/PAGES.md](docs/PAGES.md). Until v0.2 is published, pass `--model` and
+is read right ([docs/CONFIDENCE.md](docs/CONFIDENCE.md)). PDF pages are read from
+their image; the PDF's own text is taken for the lines where it agrees with the page, as the hidden text of
+most Khmer PDFs is broken (`page.text_layer`). Page scores: [docs/PAGES.md](docs/PAGES.md). Until v0.2 is published, pass `--model` and
 `--detector` (local folders) as the Hub repo does not have the detector yet.
 
 ## Setup

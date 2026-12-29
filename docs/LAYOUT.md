@@ -148,6 +148,8 @@ next to the line reader, then:
    or signature goes to the region below it);
    regions are ordered by their first line in the reading order; a region without lines (picture,
    stamp) goes after the nearest line above it in its own column.
+   `mark_lists`: a paragraph whose first line starts with a list marker becomes a list item. A date, a decimal,
+   an abbreviation (គ.ជ.ប) or a hyphenated word is not a marker, and a numbered heading stays a heading.
 4. Form fields (`nary.forms`): `cuts` splits a line that runs over a field name and its answer at the free space
    between the two regions (never through a word, and not a sentence with two or more blanks) and each part is
    read again; `fill` makes a region of the text beside a lonely field name or answer; `pairs` joins each answer to
@@ -186,7 +188,14 @@ inside a moved box are cells and go.
 
 The drawn grid also helps the reading (`PageReader.read`): `cuts` splits a text box at a drawn line, `short`
 makes a box longer when its text goes on, `missed` finds cells with ink where the line detector found nothing.
-Each new piece is read on its own and kept only when the reader is sure enough.
+Each new piece is read on its own and kept only when the reader is sure enough. `loose` (v0.3.0b6) reads a text again
+when its box cuts its letters, and `gaps` finds a lone number in a table without vertical lines.
+
+A thick outer frame, or a smaller box that hangs under the grid (an invoice's total), confuses the first way. When a
+table has one of these, its grid is looked for a second time: solid bars thinner than a text line count as lines, and
+the text beside the hanging box stays outside the table. That result is taken only when it is a clean grid (v0.3.0b6).
+
+`unread` (v0.3.0b6) lists the boxes of ink in cells that have no text: handwriting the reader could not read, ticks.
 
 Each cell also keeps how its text sits in it: `align` (`center`, `right`; left when missing), `valign` (`top`,
 `bottom`; middle when missing) and new lines that were meant (not text that wrapped). The HTML tables and the

@@ -15,11 +15,11 @@ put in reading order (nary.detect.order), each is straightened from its box with
 around it and read by the line reader (nary.infer), which also gives each line a calibrated
 confidence (docs/CONFIDENCE.md). `region=(x0, y0, x1, y1)` reads only that part of the image.
 
-PDF pages: when a page has a text layer with Khmer in it, that text is used as it is (source
-"pdf_text", no reading needed). Otherwise the page is rendered (200 dpi) and read (source "ocr").
-A text layer without Khmer letters but with Latin letters is flagged "legacy_font_suspect": many
-Cambodian PDFs use old fonts (Limon, ABC) whose text comes out as Latin garbage; such pages are
-read from the image instead. Converting those fonts is planned for v0.3.
+PDF pages are rendered (200 dpi) and read like photos, then compared with the page's hidden text (the
+"text layer"). Most Khmer PDFs hold broken hidden text: letters missing, doubled or in the wrong order. So
+its text is taken only where it agrees with what is seen on the page (`exact_text`), Khmer and other lines judged
+apart; those lines have no confidence, as they are exact. `Page.text_layer` says what was done: "used", "partly",
+"broken" or "" (none). text_layer="always" takes the hidden text as it is, without looking at the page.
 
 Models: by default the reader and detector are downloaded once from the Hugging Face repo
 Nary-ocr/nary-ocr-small (reader files at the top, detector in detector/) and cached; pass local
@@ -49,6 +49,7 @@ PHOTO_MODALITIES = ("scene", "auto")
 # photo detector is used only when given (`photo_detector=` / `--photo-detector`).
 PHOTO_FROM_HUB = False
 PHOTO_LONG_SIDE = 1280   # photo detector input (khmerst_dev line CER 7.96% at 1024, 7.15% at 1280, 9.02% at 1600)
+SILENT = ("title", "heading", "header", "paragraph", "list_item", "caption", "footer", "form_value")
 PAD = 0.1                     # margin around a line, in line heights (as the training crops)
 PDF_DPI = 200
 KHMER = re.compile(r"[\u1780-\u17ff\u19e0-\u19ff]")
@@ -475,12 +476,99 @@ def read_missed(reader, gray: np.ndarray, lines: list[dict], quads: list, modali
         row = [(x, b) for x, b in row if min(b[3], y1) - max(b[1], y0) > 0.5 * min(b[3] - b[1], y1 - y0)]
         left = [(x0 - b[2], rank[x["id"]] + 0.5) for x, b in row if b[2] <= x0 + 2]
         right = [(b[0] - x1, rank[x["id"]] - 0.5) for x, b in row if b[0] >= x1 - 2]
-        if not left and not right:
-            continue
-        extra.append((min(left or right)[1], x0, {"polygon": np.round(q, 1).tolist(), "text": r["text"], "confidence": r["confidence"],
+        if left or right:
+            at = min(left or right)[1]
+        else:                                        # alone in its row: after the last line above it
+            above = [(b[3], rank[x["id"]] + 0.5) for x, b in ((x, _box(x)) for x in out) if (b[1] + b[3]) / 2 < y0 and b[0] < x1 and b[2] > x0]
+            if not above:
+                continue
+            at = max(above)[1]
+        extra.append((at, x0, {"polygon": np.round(q, 1).tolist(), "text": r["text"], "confidence": r["confidence"],
                                                   "unsure": unsure_spans(r.get("clusters") or [])}))
     all_ = [(rank[x["id"]], 0.0, k, x) for k, x in enumerate(out)] + [(a, b, k, x) for k, (a, b, x) in enumerate(extra)]
     return [dict(x, id=k, order=k) for k, (*_, x) in enumerate(sorted(all_, key=lambda t: t[:3]))]
+
+
+def doubled(lines: list[dict]) -> tuple[set, dict]:
+    """Two line boxes in one row that share a piece of text ("Date" and "te :25-10-25"): (ids of lines that are
+    whole inside the other one, {id: its box without the shared piece})."""
+    from .text import clusters
+    drop, again = set(), {}
+    box = {x["id"]: _box(x) for x in lines}
+    for a in lines:
+        ax0, ay0, ax1, ay1 = box[a["id"]]
+        for b in lines:
+            bx0, by0, bx1, by1 = box[b["id"]]
+            h = min(ay1 - ay0, by1 - by0)
+            if a is b or not (ax0 <= bx0 < ax1 - 0.15 * h and bx1 > ax1) or min(ay1, by1) - max(ay0, by0) < 0.5 * h:
+                continue
+            if a["id"] in drop or b["id"] in drop or np.asarray(b["polygon"]).shape != (4, 2):
+                continue
+            s, t = clusters(re.sub(r"\s", "", a["text"])), clusters(re.sub(r"\s", "", b["text"]))
+            k = next((k for k in range(min(len(s), len(t)), 0, -1) if s[-k:] == t[:k]), 0)
+            weak = k == len(s) and (a["confidence"] or 0) < 0.5
+            if not k or not weak and not 0.5 < (ax1 - bx0) / (k / len(t) * (bx1 - bx0)) < 2:      # the shared width must fit the shared text
+                continue
+            if k == len(s):
+                drop.add(a["id"])
+            elif k == len(t):
+                drop.add(b["id"])
+            else:                                    # the space beside the shared piece says which line it belongs to
+                piece = r"\s*".join(map(re.escape, t[:k]))
+                if re.match(rf"\s*{piece}\s", b["text"]):
+                    q = np.asarray(b["polygon"], np.float32)
+                    u = (ax1 - bx0) / max(1.0, bx1 - bx0)
+                    again[b["id"]] = np.stack([q[0] + (q[1] - q[0]) * u, q[1], q[2], q[3] + (q[2] - q[3]) * u])
+                elif re.search(rf"\s{piece}\s*$", a["text"]) and np.asarray(a["polygon"]).shape == (4, 2):
+                    q = np.asarray(a["polygon"], np.float32)
+                    u = (bx0 - ax0) / max(1.0, ax1 - ax0)
+                    again[a["id"]] = np.stack([q[0], q[0] + (q[1] - q[0]) * u, q[3] + (q[2] - q[3]) * u, q[3]])
+    return drop, {i: q for i, q in again.items() if i not in drop}
+
+
+def undouble(reader, gray: np.ndarray, lines: list[dict], modality: str = "print") -> list[dict]:
+    drop, again = doubled(lines)
+    if not drop and not again:
+        return lines
+    new = {x["id"]: x for x in read_again(reader, gray, [dict(x, confidence=0.0, text="\0") for x in lines if x["id"] in again], again, modality)}
+    out = []
+    for x in lines:
+        y = new.get(x["id"])
+        if y is not None and y["confidence"] >= min(0.6, (x["confidence"] or 0) - 0.1) and y["text"] != "\0":
+            x = y
+        if x["id"] not in drop:
+            out.append(x)
+    return [dict(x, id=k, order=k) for k, x in enumerate(sorted(out, key=lambda x: x["order"]))]
+
+
+def silent(lines: list[dict], regions: list[dict]) -> list[np.ndarray]:
+    """Boxes of text regions in which no text line was found (a big "63" on a receipt)."""
+    boxes = [_box(x) for x in lines] + [r["box"] for r in regions if r["label"] in ("picture", "figure", "table")]
+    out = []
+    for r in regions:
+        x0, y0, x1, y1 = r["box"]
+        if r["label"] in SILENT and r.get("score", 1.0) >= 0.5 and not r["lines"] and not any(
+                (min(x1, b[2]) - max(x0, b[0])) > 0 and (min(y1, b[3]) - max(y0, b[1])) > 0.3 * min(y1 - y0, b[3] - b[1]) for b in boxes):
+            out.append(np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]))
+    return out
+
+
+def read_again(reader, gray: np.ndarray, lines: list[dict], quads: dict, modality: str = "print", gain: float = 0.1) -> list[dict]:
+    """Read lines once more in a new box ({line id: four corners}); the surer reading stays."""
+    from .infer import to_height, unsure_spans
+    jobs = [(i, q, to_height(c)) for i, q in quads.items() if (c := straighten(gray, q)) is not None]
+    res = reader.read_scored([c for *_, c in jobs], modality) if jobs else []
+    new = {i: (q, r) for (i, q, _), r in zip(jobs, res)}
+    out = []
+    for x in lines:
+        q, r = new.get(x["id"], (None, None))
+        if r is not None and r["text"].strip() and (r["confidence"] > x["confidence"] + gain or
+                                                    r["confidence"] >= 0.9 and x["text"].strip() in r["text"]):
+            x = dict(x, polygon=np.round(q, 1).tolist(), text=r["text"], confidence=r["confidence"], unsure=unsure_spans(r.get("clusters") or []))
+        elif r is not None and x["confidence"] < 0.2:    # unreadable both times: at least its box is whole
+            x = dict(x, polygon=np.round(q, 1).tolist())
+        out.append(x)
+    return out
 
 
 @dataclass
@@ -492,7 +580,9 @@ class Page:
     seconds: float = 0.0
     page_number: int | None = None                     # PDF pages, from 1
     legacy_font_suspect: bool = False
-    # layout=True: {id, label, score, box, order, lines, background}, tables with `cells`, captions with
+    text_layer: str = ""                               # PDF pages: "used", "partly", "broken" or "" (no text layer)
+    # layout=True: {id, label, score, box, order, lines, background}, tables with `cells` and, for ink nothing
+    # could be read from, `unread` (boxes), captions with
     # `caption_of`, saved pictures and figures with `image`
     regions: list[dict] = field(default_factory=list)
 
@@ -670,14 +760,16 @@ class PageReader:
         lines = [{"id": k, "polygon": np.round(ln["polygon"] + [ox, oy], 1).tolist(), "text": ln["text"],
                   "confidence": ln["confidence"], "unsure": ln.get("unsure", []), "order": k}
                  for k, ln in enumerate(found)]
+        lines = undouble(self.reader, full, lines, modality)
         regions = []
         if layout is not None:
             from . import forms
-            from .structure import BACKGROUND_CHARS, IMAGES, attach, clean, grow_tables, link_captions, main_ids
-            from .tables import cells, cuts, missed, short, snap
+            from .structure import (BACKGROUND_CHARS, IMAGES, attach, clean, grow_tables, link_captions, main_ids,
+                                    mark_lists, part_footer)
+            from .tables import RULE, cells, cuts, gaps, loose as cut_texts, missed, short, snap, unread
             found_regions = [dict(r, box=[r["box"][0] + ox, r["box"][1] + oy, r["box"][2] + ox, r["box"][3] + oy])
                              for r in layout(lgray)]
-            found_regions = snap(grow_tables(lines, clean(found_regions)), full)
+            found_regions = part_footer(lines, snap(grow_tables(lines, clean(found_regions)), full))
             regions, lines = attach(lines, found_regions)
             parts = {}
             for r in regions:
@@ -701,6 +793,15 @@ class PageReader:
             if new:                                  # cells with ink where the detector found no text
                 lines = read_missed(self.reader, full, lines, new, modality)
                 regions, lines = attach(lines, found_regions)
+            for new, sure in ((silent(lines, regions), 0.8),
+                              ([q for r in regions if r["label"] == "table" for q in gaps([lines[i] for i in r["lines"]], r["box"], full)], 0.9)):
+                if new:                              # a region without text, a number alone in a column without lines
+                    lines = read_missed(self.reader, full, lines, new, modality, sure)
+                    regions, lines = attach(lines, found_regions)
+            again = {i: q for r in regions if r["label"] == "table" for i, q in cut_texts([lines[i] for i in r["lines"]], r["box"], full).items()}
+            if again:                                # texts whose box cuts them
+                lines = read_again(self.reader, full, lines, again, modality)
+            mark_lists(lines, regions)
             main = main_ids(lines, regions)          # a lone box on the desk or keyboard around a photo
             text = [x for x in lines if x["region"] is not None and regions[x["region"]]["label"] not in IMAGES]
             loose = [x for x in lines if x["region"] is None and len(x["text"].strip()) <= BACKGROUND_CHARS]
@@ -715,6 +816,16 @@ class PageReader:
                 r["background"] = r["id"] not in main or r["id"] in off
                 if r["label"] == "table":
                     r["cells"] = cells([lines[i] for i in r["lines"]], r["box"], full)
+                    used = {i for c in r["cells"] for i in c["lines"]}
+                    for i in r["lines"]:             # text beside the grid is no part of the table
+                        if i not in used and lines[i]["text"].strip() and not RULE.match(lines[i]["text"]):
+                            lines[i]["region"], lines[i]["background"] = None, False
+                    r["lines"] = [i for i in r["lines"] if lines[i]["region"] is not None]
+                    other = [_box(x) for x in lines if x["region"] != r["id"] and x["text"].strip()]
+                    left = [b for b in unread([lines[i] for i in r["lines"]], r["box"], full)
+                            if not any(c[0] < (b[0] + b[2]) / 2 < c[2] and c[1] < b[3] and b[1] < c[3] for c in other)]
+                    if left:
+                        r["unread"] = left           # ink in cells without text: handwriting, mostly
             link_captions(lines, regions)
             if images is not None:
                 save_images(image, regions, images, name)
@@ -723,8 +834,9 @@ class PageReader:
     def read_pdf(self, path: str | Path, pages: str | list[int] | None = None, dpi: int = PDF_DPI,
                  text_layer: str = "auto", modality: str = "print", red: str | None = None,
                  layout: bool | None = None, images: str | Path | None = None, name: str = "") -> list[Page]:
-        """images, name: as in read(), with the page number in the file names. text_layer: "auto" (use a Khmer text layer when there is one), "never" (always read the
-        image) or "always" (use any text layer, even one that looks like a legacy font)."""
+        """images, name: as in read(), with the page number in the file names. text_layer: "auto" (read the image, and take the
+        PDF's own text for the lines where it agrees with the page), "never" (the image only) or "always" (only the
+        PDF's own text where there is some, even when it is broken: fast)."""
         try:
             import pypdfium2 as pdfium
         except ImportError as e:
@@ -738,15 +850,18 @@ class PageReader:
                 scale = dpi / 72
                 W, H = round(pg.get_width() * scale), round(pg.get_height() * scale)
                 lines, legacy = ([], False) if text_layer == "never" else pdf_text_lines(pg, scale)
-                use_text = bool(lines) and (text_layer == "always" or not legacy)
-                if use_text:
-                    page = Page(width=W, height=H, lines=lines, source="pdf_text", legacy_font_suspect=legacy)
+                if lines and text_layer == "always":
+                    page = Page(width=W, height=H, lines=lines, source="pdf_text", legacy_font_suspect=legacy, text_layer="used")
                 else:
                     t0 = time.perf_counter()
                     img = pg.render(scale=scale).to_pil()
                     page = self.read(img, modality, red=red, layout=layout, images=images,
                                      name=f"{name + '.' if name else ''}p{n}")
-                    page.legacy_font_suspect = legacy
+                    if lines:
+                        page.lines, page.text_layer = exact_text(page.lines, *pdf_chars(pg, scale))
+                        if page.text_layer == "used":
+                            page.source = "pdf_text"
+                    page.legacy_font_suspect = legacy and page.text_layer == "broken"      # plain English is no old font
                     page.seconds = round(time.perf_counter() - t0, 3)
                 page.page_number = n
                 out.append(page)
@@ -774,6 +889,65 @@ def legacy_font_suspect(text: str) -> bool:
     usually a legacy font (Limon, ABC) whose glyphs sit on Latin code points."""
     k, lat = len(KHMER.findall(text)), len(LATIN.findall(text))
     return lat > 20 and k < 0.05 * (k + lat)
+
+
+def pdf_chars(pg, scale: float) -> tuple[list[str], np.ndarray]:
+    """The characters of a PDF page's text layer in their stored order, and their boxes in page pixels."""
+    import ctypes
+
+    import pypdfium2.raw as raw
+    tp = pg.get_textpage()
+    try:
+        height, n = pg.get_height(), tp.count_chars()
+        left, right, bottom, top = (ctypes.c_double() for _ in range(4))
+        text, boxes = [], np.zeros((n, 4), np.float32)
+        for i in range(n):
+            u = raw.FPDFText_GetUnicode(tp, i)
+            if text and 0xDC00 <= u < 0xE000 and 0xD800 <= ord(text[-1] or " ") < 0xDC00:       # an emoji comes in two halves
+                text[-1] = chr(0x10000 + ((ord(text[-1]) - 0xD800) << 10) + u - 0xDC00)
+                u = None
+            text.append("" if u is None else chr(u or 0xFFFD))
+            if raw.FPDFText_GetCharBox(tp, i, left, right, bottom, top):
+                boxes[i] = left.value * scale, (height - top.value) * scale, right.value * scale, (height - bottom.value) * scale
+        return ["\ufffd" if c and 0xD800 <= ord(c) < 0xE000 else c for c in text], boxes
+    finally:
+        tp.close()
+
+
+def exact_text(lines: list[dict], chars: list[str], boxes: np.ndarray, alike: float = 0.97) -> tuple[list[dict], str]:
+    """Lines read from the image, with the PDF's own text where it can be trusted, and what was done ("used",
+    "partly", "broken"). It is trusted when it says the same as the lines read with confidence: half of them at least
+    `alike` and a third to the letter. Khmer lines and the others are judged apart: fonts whose Khmer is broken often
+    have good Latin letters."""
+    from difflib import SequenceMatcher
+
+    from .text import normalize
+    bare = lambda t: re.sub(r"[\s\u200b-\u200d.\u2026]+", "", t)                        # noqa: E731
+    same = lambda a, b: SequenceMatcher(None, bare(a), bare(b), autojunk=False).ratio()  # noqa: E731
+    mid = np.stack([(boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2], 1) if len(boxes) else np.zeros((0, 2))
+    real = (boxes[:, 2] > boxes[:, 0]) | (boxes[:, 3] > boxes[:, 1]) if len(boxes) else np.zeros(0, bool)
+    found, votes = {}, {True: [], False: []}
+    for ln in lines:
+        x0, y0, x1, y1 = _box(ln)
+        text, last = "", None
+        for i in np.nonzero(real & (mid[:, 0] >= x0 - 2) & (mid[:, 0] <= x1 + 2) & (mid[:, 1] >= y0) & (mid[:, 1] <= y1))[0]:
+            if last is not None and any(c.isspace() for c in chars[last + 1:i]):
+                text += " "
+            text += chars[i]
+            last = i
+        khmer = bool(KHMER.search(ln["text"]))
+        text = normalize(re.sub(r"\s+", " ", text).strip())
+        found[ln["id"]] = khmer, text, same(text, ln["text"])
+        if (ln["confidence"] or 0) >= 0.8 and len(bare(ln["text"])) > 3:
+            votes[khmer].append(found[ln["id"]][2])
+    ok = {k: len(v) > 1 and float(np.median(v)) >= alike and np.mean(np.array(v) == 1) >= 1 / 3 for k, v in votes.items()}
+    out = []
+    for ln in lines:
+        khmer, text, like = found[ln["id"]]
+        use = ok[khmer] and text and like >= 0.6 and bool(KHMER.search(text)) == khmer
+        out.append(dict(ln, text=text, confidence=None, unsure=[]) if use else ln)
+    share = np.mean([x["confidence"] is None for x in out]) if out else 0.0
+    return out, "used" if share >= 0.9 else "partly" if share > 0 else "broken"
 
 
 def pdf_text_lines(pg, scale: float) -> tuple[list[dict], bool]:

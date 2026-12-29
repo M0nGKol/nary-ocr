@@ -86,13 +86,54 @@ def test_read_pdf_text_layer_or_image(tmp_path, monkeypatch):
     assert len(pages) == 1 and pages[0].source == "ocr" and pages[0].page_number == 1 and len(pages[0].lines) == 2
     khmer = _lines((0, 0, 100, 20, "ក្រសួងអប់រំ"))
     monkeypatch.setattr(P, "pdf_text_lines", lambda pg, scale: (khmer, False))
-    pg = _reader().read_pdf(path)[0]
+    pg = _reader().read_pdf(path)[0]                            # hidden text that is not on the page
+    assert pg.source == "ocr" and pg.text_layer == "broken" and pg.lines != khmer
+    pg = _reader().read_pdf(path, text_layer="always")[0]
     assert pg.source == "pdf_text" and pg.lines == khmer
     monkeypatch.setattr(P, "pdf_text_lines", lambda pg, scale: (_lines((0, 0, 100, 20, "RksYg")), True))
     pg = _reader().read_pdf(path)[0]                            # legacy font: read the image instead
     assert pg.source == "ocr" and pg.legacy_font_suspect
     assert _reader().read_pdf(path, text_layer="always")[0].source == "pdf_text"
     assert pdfium is not None
+
+
+def _typed(*rows):
+    """Characters and boxes as a PDF gives them: each row of text at 10 px a letter."""
+    chars, boxes = [], []
+    for k, t in enumerate(rows):
+        for i, c in enumerate(t + "\n"):
+            chars.append(c)
+            boxes.append([10 * i, 40 * k + 5, 10 * i + 8, 40 * k + 25] if not c.isspace() else [0, 0, 0, 0])
+    return chars, np.array(boxes, np.float32)
+
+
+def test_pdf_text_is_used_only_where_it_agrees_with_the_page():
+    read = ["សិស្សវិទ្យាល័យ", "ក្រសួងអប់រំ", "Ministry of Education", "Phnom Penh, 2O26"]
+    lines = [dict(x, confidence=0.95 if k < 3 else 0.6) for k, x in enumerate(_lines(*[(0, 40 * k, 400, 40 * k + 30, t) for k, t in enumerate(read)]))]
+    good = ["សិស្សវិទ្យាល័យ", "ក្រសួងអប់រំ", "Ministry of Education", "Phnom Penh, 2026"]
+    lines.append(dict(lines[2], id=4, order=4, polygon=[[0, 160], [400, 160], [400, 190], [0, 190]], text="Annual report"))
+    out, how = P.exact_text(lines, *_typed(*good, "Annual report"))
+    assert how == "used" and [x["text"] for x in out] == good + ["Annual report"] and all(x["confidence"] is None for x in out)
+    broken = ["សិសសវិទយាល័យ", "ករ្សងួអបរំ់"] + good[2:] + ["Annual report"]           # letters lost and moved: Khmer is read
+    out, how = P.exact_text(lines, *_typed(*broken))
+    assert how == "partly" and [x["text"] for x in out] == read[:2] + good[2:] + ["Annual report"]
+    assert P.exact_text(lines, [], np.zeros((0, 4), np.float32)) == (lines, "broken")
+
+
+def test_two_boxes_that_share_a_piece_of_text():
+    lines = _lines((0, 0, 100, 20, "Invoice date"), (80, 0, 200, 20, "te :25-10"), (0, 40, 40, 60, "Pr"), (15, 40, 120, 60, "Price off"),
+                   (0, 80, 50, 100, "Total"), (45, 80, 120, 100, "$2.59"),
+                   (0, 120, 100, 140, "Dance A"), (86, 120, 300, 140, "Apsara show"))
+    drop, again = P.doubled(lines)
+    assert drop == {2} and list(again) == [1, 6] and again[6][1].tolist() == [86, 120] and again[1][0].tolist() == [100, 0] and again[1][1].tolist() == [200, 0]
+
+
+def test_a_text_region_without_a_line_is_read():
+    lines = _lines((0, 0, 100, 20, "Waiting no"))
+    region = lambda label, box, ids=(): {"label": label, "box": box, "lines": list(ids)}            # noqa: E731
+    got = P.silent(lines, [region("paragraph", [0, 0, 100, 20], [0]), region("title", [30, 40, 80, 90]), region("figure", [0, 100, 50, 150]),
+                           region("title", [0, 2, 60, 18])])
+    assert [q.tolist() for q in got] == [[[30, 40], [80, 40], [80, 90], [30, 90]]]
 
 
 def test_pdf_text_lines_from_a_real_text_layer(tmp_path):

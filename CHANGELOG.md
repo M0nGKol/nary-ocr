@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.3.0b6 (December 2026): PDFs with broken hidden text, invoices and receipts
+
+No new model files.
+
+- PDFs: the hidden text of a PDF is used only where it agrees with what is on the page. Until now a page with Khmer
+  hidden text was returned from it unseen and called exact, but that text is mostly broken: letters missing, doubled or
+  in the wrong order. Of 29 real PDFs with hidden Khmer text, 1 had it right. Now every page is read from its image and
+  compared (`page.exact_text`); lines where the hidden text is right use it, Khmer and other lines judged apart.
+  `Page.text_layer` says "used", "partly" or "broken". A PDF page with good hidden text now takes as long as an image
+  (it was instant); `text_layer="always"` gives the old way. PDF pages now get their layout regions too.
+- Tables: a grid with a thick frame, or with a smaller box for the total hanging under it, is read as drawn
+  (`tables._grid`, the second way); numbers alone in a row of empty cells are kept; a text whose box cuts its letters
+  is read again (`tables.loose`); a lone number in a table without vertical lines is found (`tables.gaps`); dotted
+  lines across a receipt no longer join its columns; amounts line up on the side the column shares. The 490 rendered
+  test tables come out the same as before.
+- Ink in a table that could not be read (handwriting, ticks) is reported as `unread` boxes on the table. Before, it was
+  left out without a word.
+- Two line boxes that share a piece of text are parted (`page.doubled`), a title or paragraph region without a text line
+  is read (a big "63" on a receipt), and a line that both a table and the footer under it hold goes to the footer.
+- Space: text that is most likely misread, and ink that could not be read, is shown as its picture instead of a wrong
+  guess. Click it to type the right text. On a phone, tables no longer lie over the text.
+- Lists: a paragraph whose text starts with a list marker ("១.", "(2)", "IV-", "ក.", "•") becomes a list item
+  (`nary.structure.mark_lists`). The layout detector takes long numbered items for paragraphs. On the 53 real dev
+  pages it changes 15 regions on 5 pages, 14 of them rightly (list item AP 69.5% to 77.3%, paragraph 65.4% to
+  68.0%, 52.4% to 53.1% over the labels with 10 boxes or more). On 38 other real pages it changes nothing.
+
 ## v0.3.0b5 (December 2026): form fields that match, the result as a document
 
 No new model files: the same reader, line detector and layout detector as v0.3.0b4. Better use of what they find:

@@ -43,7 +43,7 @@ page = nary.read_page("letter.jpg")          # path, PIL image or numpy array
 print(page.to_text())
 for line in page.lines:                      # {id, polygon, text, confidence, unsure, order}
     print(round(line["confidence"], 2), line["text"])
-pages = nary.read_pdf("report.pdf")          # Khmer text layers are used as they are
+pages = nary.read_pdf("report.pdf")          # the PDF's own text is used where it is right
 page = nary.read_page("receipt.jpg", layout=True)   # v0.3 beta: page.regions, structured to_markdown()
 ```
 
@@ -60,9 +60,9 @@ page = nary.read_page("receipt.jpg", layout=True)   # v0.3 beta: page.regions, s
 5. **Clean-up:** list markers (①, bullets) boxed apart are joined to their line, junk reads (an
    ornament read as "tb") are dropped, and on documents red stamp-like shapes are removed before
    reading (v0.2.1; `--red keep|drop` to change it).
-6. **PDFs:** a page with a Khmer text layer is returned from that layer; other pages are rendered at
-   200 dpi and read. Text layers that look like legacy Khmer fonts (Limon, ABC: Latin letters only)
-   are flagged and read from the image.
+6. **PDFs:** pages are rendered at 200 dpi and read. Lines where the PDF's own text agrees with the page use it
+   (v0.3.0b6; the hidden text of most Khmer PDFs is broken). Text layers that look like legacy Khmer fonts
+   (Limon, ABC: Latin letters only) are flagged.
 
 ## Results
 

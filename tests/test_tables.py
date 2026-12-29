@@ -115,3 +115,79 @@ def test_a_table_box_moves_to_the_drawn_grid():
     assert max(abs(a - b) for a, b in zip(table["box"], [100, 100, 800, 700])) <= 6
     assert sorted(r["label"] for r in out) == ["stamp", "table", "title"]       # the heading was a cell
     assert snap(regs, np.full((800, 900), 255, np.uint8)) == regs                 # no grid: nothing moves
+
+
+def invoice(frame: int = 7):
+    """A printed invoice: thick frame, numbered empty rows, and the box for the total hanging under the grid."""
+    img = np.full((760, 800), 235, np.uint8)
+    xs, ys = [60, 120, 400, 560, 740], list(range(60, 601, 60))
+    for y in ys:
+        cv2.line(img, (xs[0], y), (xs[-1], y), 40, 2)
+    for x in xs:
+        cv2.line(img, (x, ys[0]), (x, ys[-1]), 40, 2)
+    cv2.rectangle(img, (xs[0], ys[0]), (xs[-1], ys[-1]), 40, frame)
+    cv2.rectangle(img, (xs[3], ys[-1]), (xs[4], ys[-1] + 60), 40, frame)
+    lines = [line(0, 75, 78, 108, 102, "No"), line(1, 200, 78, 300, 102, "Name"), line(2, 440, 78, 520, 102, "Count"),
+             line(3, 600, 78, 700, 102, "Amount"), line(4, 140, 138, 260, 162, "Iced latte")]
+    lines += [line(5 + r, 80, 138 + 60 * r, 100, 162 + 60 * r, str(r + 1)) for r in range(8)]
+    lines += [line(13, 450, 618, 545, 642, "TOTAL"), line(14, 80, 640, 200, 664, "The Buyer")]
+    for x in lines:
+        (a, b), _, (c, d), _ = x["polygon"]
+        cv2.putText(img, x["text"], (a + 2, d - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.65, 60, 2)
+    return img, lines, [55, 55, 745, 665]
+
+
+def test_thick_frame_with_a_total_box_under_the_grid():
+    img, lines, box = invoice()
+    got = {i: (c["row"], c["col"]) for c in cells(lines, box, img) for i in c["lines"]}
+    assert [got[i] for i in range(5)] == [(0, 0), (0, 1), (0, 2), (0, 3), (1, 1)]
+    assert [got[5 + r] for r in range(8)] == [(r + 1, 0) for r in range(8)]      # numbers alone in their row
+    assert got[13] == (9, 2) and 14 not in got                                   # "The Buyer" is no part of the table
+
+
+def test_ink_in_a_cell_without_text_is_reported():
+    from nary.tables import unread
+    img, lines, box = invoice()
+    assert unread(lines, box, img) == []
+    cv2.line(img, (610, 620), (630, 645), 60, 4)            # "2.75" by hand in the total's box
+    cv2.line(img, (650, 620), (640, 645), 60, 4)
+    (x0, y0, x1, y1), = unread(lines, box, img)
+    assert 600 < x0 < 612 and 610 < y0 < 622 and 650 < x1 < 660 and 643 < y1 < 655
+    pale = invoice()[0]
+    cv2.line(pale, (610, 620), (630, 645), 200, 4)          # a fold in the paper
+    assert unread(lines, box, pale) == []
+
+
+def test_a_text_box_that_cuts_its_ink_grows():
+    from nary.tables import loose
+    img, lines, box = invoice()
+    assert loose([dict(x, confidence=0.95) for x in lines], box, img) == {}
+    cut = [dict(x, confidence=0.6) for x in lines]
+    cv2.putText(img, "2", (100, 337), cv2.FONT_HERSHEY_SIMPLEX, 0.65, 60, 2)      # row 4 is "42", its box holds the "4"
+    got = loose(cut, box, img)
+    assert list(got) == [8] and got[8][:, 0].max() > 111
+
+
+def test_a_number_alone_in_a_column_without_lines_is_found():
+    from nary.tables import gaps
+    img = np.full((260, 700), 240, np.uint8)
+    lines = [line(0, 20, 20, 120, 44, "Item"), line(1, 300, 20, 370, 44, "Qty"), line(2, 560, 20, 640, 44, "Price"),
+             line(3, 20, 80, 160, 104, "Milk tea"), line(4, 560, 80, 640, 104, "2.59"),
+             line(5, 20, 140, 160, 164, "Coffee"), line(6, 320, 140, 340, 164, "2"), line(7, 560, 140, 640, 164, "3.00")]
+    for x in lines:
+        (a, _), _, (_, d), _ = x["polygon"]
+        cv2.putText(img, x["text"], (a + 2, d - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.65, 60, 2)
+    box = [10, 10, 660, 180]
+    assert gaps(lines, box, img) == []
+    cv2.putText(img, "1", (322, 99), cv2.FONT_HERSHEY_SIMPLEX, 0.65, 60, 2)
+    q, = gaps(lines, box, img)
+    assert 312 < q[:, 0].min() < 330 and q[:, 0].max() < 345 and 75 < q[:, 1].min() < 90
+
+
+def test_dotted_lines_across_a_table_join_no_columns():
+    lines = [line(0, 10, 0, 60, 20, "Item"), line(1, 200, 0, 250, 20, "Price"), line(2, 300, 0, 340, 20, "Qty"), line(3, 400, 0, 450, 20, "Total"),
+             line(4, 10, 40, 120, 60, "Noodles"), line(5, 200, 40, 250, 60, "$2"), line(6, 315, 40, 325, 60, "1"), line(7, 400, 40, 450, 60, "$2"),
+             line(8, 10, 70, 450, 90, "......"), line(9, 10, 100, 120, 120, "Total"), line(10, 400, 100, 450, 120, "$2"),
+             line(11, 100, 130, 320, 150, "\u2026")]
+    got = {i: (c["row"], c["col"]) for c in cells(lines) for i in c["lines"]}
+    assert [got[i] for i in (1, 2, 3, 5, 6, 7)] == [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3)] and 8 not in got and 11 not in got

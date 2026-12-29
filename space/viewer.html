@@ -58,10 +58,12 @@ label.sm{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute
 .paper canvas.over{mix-blend-mode:multiply;pointer-events:none}
 .paper table{position:absolute;border-collapse:collapse;table-layout:fixed;line-height:1.35}
 .paper td{border:1px solid #6B675F;padding:0 4px;overflow-wrap:anywhere}
+.paper td.open{border-style:none}
 .paper tr:first-child td.h{font-weight:600}
 button.x,button.w{border:none;font-family:inherit;font-size:inherit;font-weight:inherit;color:inherit;text-align:inherit;line-height:inherit}
 button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
 .paper button[data-l]{background:none}.paper mark{background:#FDE68A;color:inherit;border-radius:2px}.paper .low.line{text-decoration:underline #D97706 1.5px;text-underline-offset:0.38em;text-decoration-skip-ink:none}.paper .low:hover{background:#FEF3C7}
+.paper .ink{display:inline-block;padding:0;vertical-align:middle;max-width:100%}.paper .ink canvas{position:static;display:block;margin:0;max-width:100%;mix-blend-mode:multiply;pointer-events:none}
 .box .low{background:#FDE68A}
 .paper .act,.paper .low.act{background:#E0E7FF;box-shadow:0 0 0 2px #4F46E5}
 .flow{max-width:640px;margin:0 auto;padding:22px 18px;font-size:16px;line-height:1.75}
@@ -70,7 +72,7 @@ button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
 .flow .row{display:flex;gap:12px;padding:8px 0;border-bottom:1px dotted #A8A39A}.flow .row>:first-child{flex:0 0 38%;color:#4B4740}.flow .row>:last-child{flex:1;color:#1E3A8A}
 .flow .none{color:#6B675F;font:14px Inter,sans-serif}
 .flow canvas{max-width:100%;height:auto;display:block;margin:0 auto 12px}
-.flow .tw{overflow-x:auto;margin:0 0 12px}.flow table{border-collapse:collapse;font-size:14px}.flow td{border:1px solid #6B675F;padding:4px 8px}
+.flow .tw{overflow-x:auto;margin:0 0 12px}.flow table{position:static;table-layout:auto;border-collapse:collapse;font-size:14px}.flow td{border:1px solid #6B675F;padding:4px 8px;overflow-wrap:break-word}
 .pop{position:absolute;z-index:8;width:330px;max-width:calc(100% - 16px);padding:14px;border-radius:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line2);box-shadow:0 16px 40px rgba(0,0,0,.4);font:14px/1.45 Inter,"Noto Sans Khmer",sans-serif;display:flex;flex-direction:column;gap:10px}
 .pop.sheeted{position:fixed;left:8px;right:8px;bottom:8px;width:auto;max-width:none}
 .pop .h{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
@@ -147,6 +149,7 @@ D.pages.forEach((p, n) => { p.n = n; p.by = {}; p.lines.forEach((l) => { p.by[l.
 const rlabel = (p, l) => l.region == null || !p.reg[l.region] ? null : p.reg[l.region].label;
 const hiddenLine = (p, l) => CUT.includes(rlabel(p, l)) || p.away.includes(l.id);
 const isLow = (p, l) => l.confidence != null && l.confidence < THR && !done[p.n + ':' + l.id] && !FILLER.test(l.text) && !hiddenLine(p, l);
+const isInk = (p, l) => isLow(p, l) && l.confidence < 0.5;   // most likely misread: its picture says more than the text
 const open = (p) => p.lines.filter((l) => isLow(p, l));
 const rect = (l) => { const x = l.polygon.map((q) => q[0]), y = l.polygon.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
 function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 1800); }
@@ -175,7 +178,11 @@ function place(p){                                 // boxes of lines and regions
     const b = r.box, m = turn ? rot((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) : null;
     R[r.id] = m ? [m[0] - (b[2] - b[0]) / 2, m[1] - (b[3] - b[1]) / 2, m[0] + (b[2] - b[0]) / 2, m[1] + (b[3] - b[1]) / 2] : b.slice();
   });
-  return {L, R};
+  const U = p.regions.flatMap((r) => (r.background ? [] : r.unread || []).map((b) => {       // writing the reader got nothing from
+    const m = rot((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), w = (b[2] - b[0]) / 2, h = (b[3] - b[1]) / 2;
+    return {box: b, at: [m[0] - w, m[1] - h, m[0] + w, m[1] + h]};
+  }));
+  return {L, R, U};
 }
 
 function sizes(p, L){                              // type size of each line (page pixels), alike lines alike
@@ -186,6 +193,7 @@ function sizes(p, L){                              // type size of each line (pa
   const sure = all.filter((x) => x.sure), body = mid(sure.filter((x) => !big(x.l)).length > 2 ? sure.filter((x) => !big(x.l)) : sure.length ? sure : all);
   const k = mid(sure.map((x) => ({f: x.f / x.h, n: x.n})));                       // size for a line height, on this page
   all.forEach((x) => {                             // a short word or a line with dots: its width says little, go by the body text
+    if (!x.sure && x.l.text.trim().length < 5) x.f = Math.max(x.f, Math.min(x.h * k, body));      // ":B"
     if (!x.sure) x.f = Math.min(x.f, big(x.l) ? Infinity : x.l.region == null && x.h * k > 1.6 * body ? x.h * k : body * 1.1);
     else if (rlabel(p, x.l) === 'form_value') x.f = Math.min(x.f, body * 1.2);
   });
@@ -203,6 +211,7 @@ function marked(l){                                // yellow under the doubtful 
 }
 function lineHTML(p, l, cls, style, text){
   const low = isLow(p, l), t = text == null ? l.text : text, k = `${cls}${low ? ' low' : ''}`, sub = l.text.indexOf(t);
+  if (isInk(p, l)) return `<button class="${k} ink" data-l="${l.id}" data-ink style="${style}" aria-label="Check, hard to read: ${esc(t)}"></button>`;
   const u = {text: t, unsure: (l.unsure || []).map(([a, b]) => { const o = Array.from(l.text.slice(0, Math.max(0, sub))).length, n = Array.from(t).length; return [Math.max(0, a - o), Math.min(n, b - o)]; }).filter(([a, b]) => b > a)};
   return low ? `<button class="${k}${u.unsure.length ? '' : ' line'}" data-l="${l.id}" style="${style}" aria-label="Check: ${esc(t)}">${marked(u)}</button>` : `<span class="${k}" data-l="${l.id}" style="${style}">${esc(t)}</span>`;
 }
@@ -215,12 +224,13 @@ function cellHTML(p, c){                           // a cell's text, line by lin
   }
   return out + esc(c.text.slice(at)).replace(/\n/g, '<br>');
 }
-function crop(p, box, erase, s){                   // a piece of the page; `erase`: boxes whose print is already there as type
+function crop(p, box, erase, turn){                   // a piece of the page; `erase`: boxes whose print is already there as type
   const im = $('img'), k = im.naturalWidth / p.width, c = document.createElement('canvas');
   const w = box[2] - box[0], h = box[3] - box[1];
   c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
   const g = c.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  g.drawImage(im, box[0] * k, box[1] * k, w * k, h * k, 0, 0, c.width, c.height);
+  if (turn) { g.translate(c.width / 2, c.height / 2); g.rotate(-turn); g.drawImage(im, -(box[0] + w / 2) * k, -(box[1] + h / 2) * k); g.setTransform(1, 0, 0, 1, 0, 0); }
+  else g.drawImage(im, box[0] * k, box[1] * k, w * k, h * k, 0, 0, c.width, c.height);
   if (erase) {
     const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
     let sum = [0, 0, 0], n = 0;
@@ -234,6 +244,15 @@ function crop(p, box, erase, s){                   // a piece of the page; `eras
     g.putImageData(d, 0, 0);
   }
   return c;
+}
+function inks(p, e, s){                            // the pictures of the lines that are most likely misread
+  e.querySelectorAll('[data-ink]').forEach((x) => {
+    const q = p.by[x.dataset.l].polygon, r = rect(p.by[x.dataset.l]), four = q.length === 4, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const h = four ? len(q[0], q[3]) : r[3] - r[1], w = (four ? len(q[0], q[1]) : r[2] - r[0]) + 0.2 * h, cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+    const c = crop(p, [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], [], four ? Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]) : 0);
+    c.style.cssText = s ? `width:${(w * s).toFixed(1)}px;height:auto` : 'width:auto;height:2em';
+    x.append(c);
+  });
 }
 function tableShape(p, r, L, box){                 // column widths and row heights from where the texts are
   const g = r.grid, n = g.length, m = g[0].length;
@@ -253,7 +272,7 @@ const tdOpen = (c, head, extra) => { const ok = (v, a, d) => (a.includes(v) ? v 
 
 function paper(){
   const p = P(), well = $('wellB'), [X0, Y0, X1, Y1] = p.paper, W = X1 - X0, H = Y1 - Y0;
-  const {L, R} = place(p), size = sizes(p, L), sheet = document.createElement('div');
+  const {L, R, U} = place(p), size = sizes(p, L), sheet = document.createElement('div');
   const s = sheetWidth(well, W, H) / W, px = (v) => (v * s).toFixed(1) + 'px';
   sheet.className = 'sheet paper'; sheet.style.cssText = `width:${px(W)};height:${px(H)};overflow:clip`;
   const at = (b) => `left:${px(b[0] - X0)};top:${px(b[1] - Y0)};width:${px(b[2] - b[0])};height:${px(b[3] - b[1])}`;
@@ -265,7 +284,7 @@ function paper(){
   p.lines.forEach((l) => {
     const lab = rlabel(p, l), b = L[l.id];
     if (!l.text.trim() || FILLER.test(l.text) || hiddenLine(p, l)) return;
-    typed.push(rect(l));
+    if (!isInk(p, l)) typed.push(rect(l));
     if (lab === 'table' && tables[l.region]) return;
     const mid = Math.abs((b[0] + b[2]) / 2 - p.width / 2) < 0.03 * p.width && (lab === 'title' || lab === 'header' || lab === 'heading' || lab === 'footer');
     out.push(lineHTML(p, l, 'x' + (lab === 'form_value' ? ' ans' : ''), `left:${px((mid ? (b[0] + b[2]) / 2 : b[0]) - X0)};top:${px((b[1] + b[3]) / 2 - Y0)};transform:translate(${mid ? '-50%' : '0'},-50%);font-size:${px(size[l.id])};font-weight:${weightOf(lab)}`, trim(l.text)));
@@ -276,6 +295,8 @@ function paper(){
     out.push(`<table data-t="${id}" data-f="${f * s}" data-h="${(box[3] - box[1]) * s}" style="left:${px(box[0] - X0)};top:${px(box[1] - Y0)};width:${px(box[2] - box[0])};font-size:${px(f)}"><colgroup>${sh.cols.map((w) => `<col style="width:${px(w)}">`).join('')}</colgroup><tbody>${r.grid.map((row, i) => `<tr style="height:${px(sh.rows[i])}">${row.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</tbody></table>`);
   });
   sheet.innerHTML = out.join('');
+  inks(p, sheet, s);
+  U.forEach((u) => { const c = crop(p, u.box, []); c.className = 'over'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Writing that could not be read, cut from your page'); c.style.cssText = at(u.at); sheet.append(c); });
   p.regions.forEach((r) => {
     if (r.background || !(PICTURES.concat(OVER, 'ornament').includes(r.label))) return;
     const over = !PICTURES.includes(r.label), c = crop(p, r.box, OVER.includes(r.label) ? typed : over ? [] : null);
@@ -284,6 +305,14 @@ function paper(){
   });
   well.replaceChildren(sheet);
   sheet.querySelectorAll('table[data-t]').forEach((t) => { let f = +t.dataset.f; for (let i = 0; i < 12 && t.offsetHeight > +t.dataset.h * 1.03; i++) { f *= 0.94; t.style.fontSize = f + 'px'; } });
+  const texts = [...sheet.querySelectorAll(':scope > .x')].map((x) => x.getBoundingClientRect());      // other text in an empty cell: no cell there
+  sheet.querySelectorAll('table[data-t] tr').forEach((tr) => {
+    const td = [...tr.cells], bare = td.map((c) => !c.textContent.trim() && !c.querySelector('[data-l]'));
+    const open_ = td.map((c, i) => { if (!bare[i]) return false; const b = c.getBoundingClientRect(); return texts.some((t) => { const y = (t.top + t.bottom) / 2; return y > b.top && y < b.bottom && Math.min(t.right, b.right) - Math.max(t.left, b.left) > 0.3 * Math.min(t.width, b.width); }); });
+    for (let i = 1; i < td.length; i++) if (bare[i] && open_[i - 1]) open_[i] = true;
+    for (let i = td.length - 2; i >= 0; i--) if (bare[i] && open_[i + 1]) open_[i] = true;
+    td.forEach((c, i) => c.classList.toggle('open', open_[i]));
+  });
 }
 
 function flow(){                                   // a phone: the same document as text that fits the screen
@@ -298,11 +327,23 @@ function flow(){                                   // a phone: the same document
     if (b.kind === 'list_item') return `<p class="li"><span aria-hidden="true">•</span><span>${one(b, ' ')}</span></p>`;
     if (b.kind === 'caption' || b.kind === 'footnote') return `<p class="it">${one(b, ' ')}</p>`;
     if (b.kind === 'fields') return b.pairs.map((q) => `<div class="row"><span>${q.colon ? esc(q.key) : part(q.key_lines, q.key_line)}</span><span>${q.value ? (q.colon ? esc(q.value) : part(q.value_lines, q.value_line)) : '<span class="none">Empty</span>'}</span></div>`).join('');
-    if (b.kind === 'table') return `<div class="tw"><table>${b.grid.map((r, i) => `<tr>${r.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</table></div>`;
+    if (b.kind === 'table') return `<div class="tw"><table data-t="${b.region}">${b.grid.map((r, i) => `<tr>${r.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</table></div>`;
     if ((b.kind === 'placeholder' || PICTURES.includes(b.label)) && p.reg[b.region]) { pics.push(p.reg[b.region]); return '<i data-pic></i>'; }
     if (b.label === 'ornament') return '';
     return `<p>${one(b, ' ')}</p>`;
   }).join('') || '<p>No text found on this page.</p>';
+  inks(p, e, 0);
+  const {L, R} = place(p);                         // writing the reader got nothing from: its picture, in the cell it is in
+  p.blocks.forEach((b) => {
+    const r = p.reg[b.region], t = b.kind === 'table' && r && (r.unread || []).length && b.grid.length ? e.querySelector(`table[data-t="${b.region}"]`) : null;
+    if (!t) return;
+    const sh = tableShape(p, b, L, R[r.id]), cell = (v, a, list) => { let k = 0, u = a + list[0]; while (k < list.length - 1 && v > u) u += list[++k]; return k; };
+    r.unread.forEach((q) => {
+      const row = cell((q[1] + q[3]) / 2, R[r.id][1], sh.rows), col = cell((q[0] + q[2]) / 2, R[r.id][0], sh.cols), at = b.grid[row].filter((c) => !c.covered).indexOf(b.grid[row][col]);
+      if (at < 0) return;
+      const i = document.createElement('span'), c = crop(p, q, []); i.className = 'ink'; i.setAttribute('role', 'img'); i.setAttribute('aria-label', 'Writing that could not be read, cut from your page'); c.style.cssText = 'width:auto;height:2em'; i.append(c); t.rows[row].cells[at].append(i);
+    });
+  });
   e.querySelectorAll('[data-pic]').forEach((x, i) => { const c = crop(p, pics[i].box, null); c.style.width = Math.min(100, (pics[i].box[2] - pics[i].box[0]) / p.width * 110) + '%'; x.replaceWith(c); });
   well.replaceChildren(e);
 }

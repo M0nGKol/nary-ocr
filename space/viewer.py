@@ -65,9 +65,13 @@ def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
     regions = page.regions if layout else []
     bs = structure_blocks(page.lines, regions) if regions else _plain_blocks(page)
     notices = []
-    if page.source == "pdf_text":
-        notices.append({"kind": "info", "text": "This page came from the PDF's own text layer: the text is exact, so it has "
-                                                "no confidence. Layout regions need the page image, so there are none here."})
+    layer = getattr(page, "text_layer", "")
+    if layer == "used":
+        notices.append({"kind": "info", "text": "The PDF's own text agrees with what is on this page, so it is used: that text is exact and "
+                                                "has no confidence."})
+    elif layer in ("partly", "broken") and not page.legacy_font_suspect:
+        notices.append({"kind": "info", "text": "This PDF's hidden text is broken (what you get when you copy from it), so Nary read the page "
+                                                "itself" + (". Lines where the hidden text is right use it." if layer == "partly" else ".")})
     if getattr(page, "legacy_font_suspect", False):
         notices.append({"kind": "warn", "text": "This PDF's text layer looks like an old Khmer font (Limon, ABC), so the page "
                                                 "was read from the image instead."})
@@ -78,6 +82,10 @@ def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
     if page.lines and len(low) > 0.3 * len(page.lines):
         notices.append({"kind": "warn", "text": f"{len(low)} of {len(page.lines)} lines are likely wrong: the image may be "
                                                 "blurry, small, tilted or handwritten. A sharper, straighter photo usually helps."})
+    left = sum(len(r.get("unread") or []) for r in regions if not r.get("background"))
+    if left:
+        notices.append({"kind": "info", "text": f"{left} place{'s' if left > 1 else ''} with writing could not be read. The document shows "
+                                                "the picture there; the text and the downloads do not have it."})
     lines = [{"id": x["id"], "order": x["order"], "text": x["text"], "confidence": x.get("confidence"),
               "unsure": x.get("unsure") or [], "polygon": [[round(float(a)), round(float(b))] for a, b in x["polygon"]], "region": x.get("region")}
              for x in sorted(page.lines, key=lambda x: x["order"])]

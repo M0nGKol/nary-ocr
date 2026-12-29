@@ -1,6 +1,7 @@
 """nary.structure: layout regions + text lines -> regions in reading order and structured Markdown."""
 from nary.page import Page
-from nary.structure import attach, clean, fields, grow_tables, main_cluster, markdown, table_cells
+from nary.structure import (LIST_START, attach, clean, fields, grow_tables, main_cluster, mark_lists, markdown,
+                            table_cells)
 
 
 def line(i, x0, y0, x1, y1, text, order=None):
@@ -132,7 +133,7 @@ def test_merged_cells_are_written_as_html():
     regs, lines = build(lines, [region("table", 0, 0, 370, 100)])
     md = markdown(lines, regs)
     assert md.startswith('<table>\n<tr><th align="left">Item</th>')
-    assert '<tr><td colspan="2" align="right">Subtotal</td><td>$1</td></tr>' in md and "Tea &lt;hot&gt;" in md
+    assert '<tr><td colspan="2" align="right">Subtotal</td><td align="right">$1</td></tr>' in md and "Tea &lt;hot&gt;" in md
 
 
 def test_region_cells_are_used_and_missing_lines_are_left_out():
@@ -172,3 +173,31 @@ def test_text_under_a_stamp_belongs_to_the_table():
     regs, lines = build(lines, [region("table", 0, 0, 270, 100), region("stamp", 190, 0, 270, 240)])
     assert next(r for r in regs if r["label"] == "table")["lines"] == [0, 1]
     assert next(r for r in regs if r["label"] == "stamp")["lines"] == [2]
+
+
+def test_list_start_knows_markers_from_other_text():
+    yes = ["១. សន្ទស្សន៍", "១- សំទុះ", "(2) two", "10) ten", "ក. គណនា", "ក-គណនា", "IV- ខ្សែ", "I-(១៥ពិន្ទុ) តើ", "a) one",
+           "A. One", "• item", "- item", "① one", "១.", "១៖ ចម្លើយ"]
+    no = ["១.៥ លាន", "12-10-2026", "១២-១៣ ធ្នូ", "គ.ជ.ប បាន", "U.S. army", "e-mail", "X-ray", "- ០២៣ ៦២៩ ០៧១៨", "......",
+          "-----", "2018 was", "១៥០. ", "កម្ពុជា", "In 2018", ""]
+    assert [t for t in yes if not LIST_START.match(t)] == []
+    assert [t for t in no if LIST_START.match(t)] == []
+
+
+def test_paragraph_that_starts_with_a_marker_becomes_a_list_item():
+    lines = [line(0, 10, 10, 200, 30, "១. ប្រធាន"), line(1, 10, 60, 200, 80, "២. ចំណុចទីពីរ"),
+             line(2, 10, 85, 200, 105, "បន្ត"), line(3, 10, 140, 200, 160, "អត្ថបទធម្មតា")]
+    regs, lines = build(lines, [region("heading", 0, 5, 210, 35), region("paragraph", 0, 55, 210, 110),
+                                region("paragraph", 0, 135, 210, 165)])
+    mark_lists(lines, regs)
+    assert [r["label"] for r in regs] == ["heading", "list_item", "paragraph"]
+    assert "- ២. ចំណុចទីពីរ បន្ត" in markdown(lines, regs)
+
+
+def test_a_table_that_runs_into_the_footer_gives_the_line_back():
+    from nary.structure import part_footer
+    lines = [line(0, 10, 10, 90, 30, "Total"), line(1, 150, 10, 190, 30, "$2"), line(2, 10, 60, 190, 80, "Made by Blue")]
+    t, f = part_footer(lines, [region("table", 0, 0, 200, 82), region("footer", 0, 65, 200, 120)])
+    assert t["box"] == [0, 0, 200, 60] and f["box"] == [0, 60, 200, 120]
+    t, f = part_footer(lines, [region("table", 0, 0, 200, 50), region("footer", 0, 55, 200, 120)])
+    assert t["box"][3] == 50 and f["box"][1] == 55

@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--pages", help="PDF pages, e.g. 1-3,5 (default: all)")
     ap.add_argument("--dpi", type=int, default=200, help="PDF render resolution for pages read from the image")
     ap.add_argument("--text-layer", choices=["auto", "never", "always"], default="auto",
-                    help="PDF text layer: use it when it holds Khmer (auto), never, or always")
+                    help="PDF text layer: use it where it agrees with the page (auto), never, or always (fast, often broken)")
     ap.add_argument("--modality", default="print", choices=["print", "scene", "auto", "handwriting", "whiteboard", "generic"],
                     help="auto: read every line as print and as scene and keep the more confident read (slower)")
     ap.add_argument("--region", help="x0,y0,x1,y1: read only this part of each image")

@@ -179,6 +179,8 @@ def page_items(pages: list, images: list[np.ndarray], modality: str) -> list[dic
             continue                      # a PDF's own text layer is not something Nary read
         gray = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2GRAY)
         for ln in p.ordered():
+            if ln["confidence"] is None:
+                continue                  # the PDF's own text
             crop = straighten(gray, ln["polygon"])
             if crop is not None:
                 where = f"page {p.page_number or n}, line {ln['order'] + 1}" if len(pages) > 1 else f"line {ln['order'] + 1}"
@@ -270,7 +272,7 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
                             mod = gr.Radio(PAGE_KINDS, value="print", label="Kind of text")
                             red = gr.Radio(RED_CHOICES, value="default", label="Red ink",
                                            info="Stamps over text are removed on documents; photos keep red text")
-                            tl = gr.Checkbox(value=True, label="Use a PDF's text layer when it has Khmer")
+                            tl = gr.Checkbox(value=True, label="Use a PDF's own text where it matches the page")
                             pages = gr.Textbox(value="1-5", label="PDF pages", info=f"For example 1-3,5 (at most {MAX_PAGES})")
                         go = gr.Button("Read document", variant="primary")
                         gr.Markdown(f"<small>Files are read on this Space's server and not stored{UNLESS}. The layout model is a "
