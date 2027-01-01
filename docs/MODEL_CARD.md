@@ -7,7 +7,7 @@ tags: [ocr, khmer, onnx, cpu, ctc, text-recognition, text-detection, document-ai
 datasets: [Nary-ocr/nary-synth]
 ---
 
-# Nary OCR Small (v0.3.0 beta: page reader + layout, formulas and fields as previews)
+# Nary OCR Small (v0.5 beta: page reader, layout, formulas, named fields as JSON)
 
 A small Khmer OCR model trained from scratch that runs on a laptop CPU. v0.2 reads **whole pages**:
 it finds every text line, puts the lines in reading order, reads them, and gives each line a
@@ -47,7 +47,8 @@ for line in page.lines:                      # {id, polygon, text, confidence, u
     print(round(line["confidence"], 2), line["text"])
 pages = nary.read_pdf("report.pdf")          # the PDF's own text is used where it is right
 page = nary.read_page("receipt.jpg", layout=True)   # v0.3 beta: page.regions, structured to_markdown()
-page.to_fields()                             # v0.3.0b7: named fields, each with the lines it was read from
+page.to_fields()                             # named fields, each with the lines it was read from
+page.to_fields(schema={"fields": {"room": {"names": ["បន្ទប់", "Room"]}}})   # v0.5: your own fields
 ```
 
 ## What it does
@@ -165,17 +166,21 @@ line of its own. Maths inside a sentence or an exam question is not sent to this
 and it does not know Khmer letters or digits: a formula with them keeps its plain text. On 65 drawn pages (most
 of them from the layout training set) it gave LaTeX for 100 of 104 pure formulas and kept the text for all 29 with Khmer.
 
-## Named fields (v0.3.0b7, preview)
+## Named fields (v0.5 beta)
 
-Rules on top of the layout (no model): receipt, invoice, official letter, application form, certificate.
+Rules on top of the layout (no model): receipt, invoice, official letter, application form, certificate, or your own list of
+fields for any document. Details: [docs/FIELDS.md](https://github.com/M0nGKol/nary-ocr/blob/main/docs/FIELDS.md).
 
 | Set | Pages | Fields: precision / recall / F1 | Goods of a bill: F1 |
 |---|---|---|---|
-| Drawn pages kept aside while writing the rules | 220 | 94.9 / 85.0 / 89.7% | 75.2% |
-| **Real pages** (also used to write the rules) | 11 | **75.0 / 61.0 / 67.3%** | 0% (6 rows on 2 bills) |
+| Drawn pages kept aside | 220 | 95.5 / 87.4 / 91.3% | 84.7% |
+| **Real Khmer pages** (also used to write the rules) | 11 | **78.0 / 66.1 / 71.6%** | 84.6% (6 rows on 2 bills) |
+| **Real Khmer phone photos, first look** | 19 | **83.2 / 66.9 / 74.1%** | 62.4% (28 rows) |
+| **Real receipt photos, CORD v2 test** (Indonesia; totals only) | 100 | **F1 64.9%** | 63.6% (amounts) |
 
-A text value counts as right when it is at least 90% the same as the truth, numbers and dates only when equal. 11 pages
-are too few for a firm number. Check the values before you use them, amounts above all.
+A text value counts as right when it is at least 90% the same as the truth, numbers and dates only when equal. On
+photos the rules had not seen, 3 of 4 fields or so are right, and the total was right on 9 of 17 bills (17 of 17 after the
+rules were changed for them). Check the values before you use them, amounts above all.
 
 ## Model
 

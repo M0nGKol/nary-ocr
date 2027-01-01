@@ -1,4 +1,4 @@
-"""Nary OCR v0.3 beta demo: whole Khmer documents (images or PDFs) and single cropped lines, on CPU.
+"""Nary OCR v0.5 beta demo: whole Khmer documents (images or PDFs) and single cropped lines, on CPU.
 
 Runs the `nary` package itself (github.com/M0nGKol/nary-ocr, the tag in requirements.txt) with the
 models from Nary-ocr/nary-ocr-small, so what you see here is what `pip install nary` gives you.
@@ -129,6 +129,9 @@ def read_document(file, modality: str, red_choice: str, layout: bool, text_layer
             rgb = load_image(path)
         except Exception as e:  # not an image
             raise gr.Error(f"Could not open this file as an image or PDF ({e}).") from e
+        straight, turned = reader.level(Image.fromarray(rgb), modality)      # a photo taken askew is shown and read straight
+        if turned:
+            rgb = np.asarray(straight.convert("RGB"))
         pages = [reader.read(Image.fromarray(rgb), modality, red=red, layout=layout)]   # PIL: RGB order is explicit
         images = [rgb]
     html = viewer.build(pages, images, Path(path).name, layout)
@@ -245,7 +248,7 @@ HEADER = """
   <div style="display:flex;align-items:center;gap:12px">
     <div style="width:34px;height:34px;border-radius:8px;background:#1C1B19;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700">ន</div>
     <div><div style="display:flex;align-items:center;gap:8px"><span style="font-size:20px;font-weight:700">Nary OCR</span>
-      <span style="font-size:12px;font-weight:600;color:#3730A3;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:999px;padding:2px 8px">v0.3 beta</span></div>
+      <span style="font-size:12px;font-weight:600;color:#3730A3;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:999px;padding:2px 8px">v0.5 beta</span></div>
       <div style="font-size:13px;opacity:.75">Any Khmer document to text, structure and data, on a CPU</div></div>
   </div>
   <div style="font-size:14px;display:flex;gap:16px">
@@ -276,7 +279,7 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
                             pages = gr.Textbox(value="1-5", label="PDF pages", info=f"For example 1-3,5 (at most {MAX_PAGES})")
                         go = gr.Button("Read document", variant="primary")
                         gr.Markdown(f"<small>Files are read on this Space's server and not stored{UNLESS}. The layout model is a "
-                                    "beta: on 53 real Khmer pages it scored 59%, and it still misses many signatures and captions. Named fields (Data tab) are a preview: check them.</small>")
+                                    "beta: on 53 real Khmer pages it scored 59%, and it still misses many signatures and captions. Named fields (Data tab) are a beta: check them, and click a value to change it.</small>")
             view = gr.HTML(viewer.EMPTY)
             fix = correction_panel()
             go.click(read_document, [file, mod, red, lay, tl, pages], [view, top, *fix])

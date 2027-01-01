@@ -127,3 +127,134 @@ def test_formulas_go_into_the_page(monkeypatch):
     monkeypatch.setattr(P, "formula_dir", lambda repo: None)
     P.read_formulas(r, np.full((200, 300), 255, np.uint8), [q], [])
     assert q == region and r.formulas is False
+
+
+def _slip_page(rows, w=600, h=1000, turn=0.0):
+    """Text rows without any layout: [(text, x), ...] per row, 30 px apart; turn: a page held a little askew."""
+    lines = []
+    for r, cells in enumerate(rows):
+        for t, x in cells:
+            y, wide = 40 + 30 * r + turn * x, 9 * len(t) + 4
+            lines.append({"id": len(lines), "polygon": [[x, y], [x + wide, y + turn * wide], [x + wide, y + 18 + turn * wide], [x, y + 18]], "text": t,
+                          "confidence": 0.9, "unsure": [], "order": len(lines), "region": None, "background": False})
+    return {"page": {"width": w, "height": h}, "lines": lines, "regions": []}
+
+
+@pytest.mark.parametrize("turn", [0.0, 0.04])
+def test_a_receipt_without_a_table(turn):
+    d = extract(_slip_page([[("Moon Cafe", 200)], [("បេឡាករ", 40), ("Admin", 200)], [("Table: 10", 40)],
+                            [("2 Iced Latte", 40), ("10,000", 480)], [("ទឹកសុទ្ធ", 40), ("1", 300), ("1,500", 380), ("1,500", 480)],
+                            [("Fried Rice", 40)], [("2 x 4,000", 80), ("8,000", 480)],
+                            [("សរុបចុងក្រោយ", 40), ("19,500៛", 480)], [("សរុបចុងក្រោយ", 40), ("4.88$", 480)], [("Cash", 40), ("20,000", 480)], [("Change", 40), ("500", 480)]], turn=turn), "receipt")
+    assert [{k: v["value"] for k, v in i.items()} for i in d["items"]] == [
+        {"name": "Iced Latte", "qty": 2, "amount": 10000}, {"name": "ទឹកសុទ្ធ", "qty": 1, "unit_price": 1500, "amount": 1500},
+        {"name": "Fried Rice", "qty": 2, "unit_price": 4000, "amount": 8000}]
+    f = {k: v["value"] for k, v in d["fields"].items()}
+    assert f["cashier"] == "Admin" and f["total"] == 19500 and f["total_usd"] == 4.88 and f["received"] == 20000 and f["change"] == 500
+    assert all(c["ok"] for c in d["checks"])
+
+
+def test_your_own_fields():
+    p = _page([("pair", ("បន្ទប់លេខ", "12B"), 40), ("pair", ("Monthly rent:", "$250.00"), 80), ("pair", ("ថ្ងៃចាប់ផ្តើម", "០១/០២/២០២៧"), 120)])
+    d = p.to_fields(schema={"fields": {"room": {"names": ["បន្ទប់លេខ", "Room"]}, "rent": {"names": ["Monthly rent"], "type": "number"},
+                                       "start": {"names": ["ថ្ងៃចាប់ផ្តើម"], "type": "date"}, "deposit": {"type": "number"}}})
+    assert {k: v and v["value"] for k, v in d["fields"].items()} == {"room": "12B", "rent": 250, "start": "2027-02-01", "deposit": None}
+    assert d["missing"] == ["deposit"] and d["fields"]["rent"]["lines"] == [3]
+    for bad in ({}, {"fields": {"a": {"type": "colour"}}}, {"fields": {"1": {}}}):
+        with pytest.raises(ValueError):
+            p.to_fields(schema=bad)
+
+
+def test_broken_prices_and_rows_over_a_dotted_rule_are_read_again():
+    import cv2
+
+    class Reader:
+        def __init__(self, *out):
+            self.out = list(out)
+
+        def read_scored(self, crops, modality="print", **k):
+            return [{"text": t, "confidence": c, "clusters": []} for t, c in (self.out.pop(0) for _ in crops)]
+
+    def ln(i, t, c, x0, x1, y=40):
+        return {"id": i, "polygon": [[x0, y], [x1, y], [x1, y + 20], [x0, y + 20]], "text": t, "confidence": c, "unsure": [], "order": i}
+    g = np.full((120, 600), 255, np.uint8)
+    got = P.whole_prices(Reader(("15,000", 0.9)), g, [ln(0, "Tea", 0.9, 20, 80), ln(1, "15,", 0.8, 400, 430), ln(2, "៛", 0.1, 20, 30, 80)])
+    assert [x["text"] for x in got] == ["Tea", "15,000", "៛"]
+    assert P.whole_prices(Reader(("15 pages", 0.9)), g, [ln(0, "15,", 0.8, 400, 430)])[0]["text"] == "15,"          # no whole price: as it was
+    for x in range(20, 580, 7):
+        cv2.circle(g, (x, 62), 1, 0, -1)
+    for x in (40, 200, 400):
+        cv2.putText(g, "1500", (x, 55), 0, 0.6, 0, 2)
+    row = ln(0, "f0", 0.001, 20, 580, 36)
+    row["polygon"] = [[20, 36], [580, 36], [580, 66], [20, 66]]
+    got = P.unstick(Reader(("1", 0.9), ("1,500", 0.9), ("1,500", 0.9)), g, [row])
+    assert [x["text"] for x in got] == ["1", "1,500", "1,500"] and [x["id"] for x in got] == [0, 1, 2]
+    got = P.unstick(Reader(("ទឹក", 0.9), ("ស្អាត", 0.9), ("ណាស់", 0.9)), g, [row])                                 # words, not numbers: left alone
+    assert [x["text"] for x in got] == ["f0"]
+
+
+def test_amounts_without_a_readable_name_are_named_by_the_sums_only():
+    rows = [[("Shop", 200)], [("Tea", 40), ("10.00", 480)], [("Cake", 40), ("5.00", 480)], [("Subtotal", 40), ("515.00", 480)], [("##", 40), ("1.50", 480)],
+            [("Grand Total", 40), ("16.50", 480)], [("##", 40), ("20.00", 480)], [("Change", 40), ("3.50", 480)], [("##", 40), ("7.77", 480)]]
+    f = extract(_slip_page(rows), "receipt")["fields"]
+    assert {k: f[k]["value"] for k in ("subtotal", "tax", "total", "received", "change")} == {"subtotal": 15, "tax": 1.5, "total": 16.5, "received": 20, "change": 3.5}
+    assert f["tax"]["by"] == "sums" and f["received"]["by"] == "sums" and "by" not in f["total"]
+    assert 7.77 not in [v["value"] for v in f.values()]
+
+
+def _values(d):
+    return {k: v["value"] for k, v in d["fields"].items()}, [{k: v["value"] for k, v in i.items()} for i in d["items"]]
+
+
+def test_price_discount_total_and_a_name_on_two_lines():
+    f, items = _values(extract(_slip_page([[("Moon Cafe", 200)], [("Date", 40), ("26/10/2025 15:52", 200)], [("1x", 20), ("L - Fresh Mango", 60), ("$2.43", 300), ("$0.00", 380), ("$2.43", 480)],
+                                           [("Cream", 60)], [("Less Sweet", 90)], [("Sub total", 40), ("$2.43", 480)], [("Total", 40), ("$2.43", 480)], [("៛10,000", 460)]]), "receipt"))
+    assert items == [{"name": "L - Fresh Mango Cream", "qty": 1, "unit_price": 2.43, "amount": 2.43}]
+    assert f["total"] == 2.43 and f["total_khr"] == 10000 and f["time"] == "15:52" and f["currency"] == "USD"
+
+
+def test_an_electricity_bill_pays_the_sum_to_be_paid():
+    f, items = _values(extract(_slip_page([[("INV/20250001", 400)], [("800700600", 40), ("2137", 160), ("2237", 240), ("100", 320), ("730", 400), ("73,000៛", 480)], [("សរុប", 300), ("73,000៛", 480)],
+                                           [("ទឹកប្រាក់ត្រូវទូទាត់", 40), ("72,900៛", 480)]]), "invoice"))
+    assert items == [{"qty": 100, "unit_price": 730, "amount": 73000}]
+    assert f["total"] == 72900 and f["subtotal"] == 73000 and f["invoice_no"] == "INV/20250001" and f["currency"] == "KHR"
+
+
+def test_what_is_no_value():
+    assert value_of("invoice_no", "កដា") is None and value_of("email", "info example") is None and value_of("name_km", "ស្រី") is None
+    assert value_of("shop_phone", "012 345 6/098765432") == "098765432"
+
+
+def test_a_quantity_the_price_contradicts():
+    p = _slip_page([[("Fried Pork", 40), ("x7", 300), ("$2.90", 380), ("$2.90", 480)], [("Total", 40), ("$2.90", 480)]])
+    p["lines"][1]["confidence"] = 0.5
+    d = extract(p, "receipt")
+    assert d["items"][0]["qty"]["value"] == 1 and d["items"][0]["qty"]["by"] == "sums"
+    p["lines"][1]["confidence"] = 0.99                        # surely read: it stays, and the check says so
+    d = extract(p, "receipt")
+    assert d["items"][0]["qty"]["value"] == 7 and not all(c["ok"] for c in d["checks"])
+
+
+def test_totals_a_line_lower_than_their_names_and_whole_prices():
+    f, items = _values(extract(_slip_page([[("Moon Shop", 200)], [("1face cream", 40), ("1", 300), ("5.99", 380), ("5.99", 480)], [("2 sun serum", 40), ("1", 300), ("10", 380)], [("10", 480)],
+                                           [("Sub-Total ($)", 40)], [("Disc. (0%) ($)", 40), ("$ 15.99", 480)], [("Delivery fee ($) :", 40), ("$ 0", 480)], [("$0", 480)],
+                                           [("Total ($)", 40), ("$ 15.99", 480)], [("Total (៛)", 40)], [("រ 65,559", 480)]]), "receipt"))
+    assert items == [{"no": 1, "name": "face cream", "qty": 1, "unit_price": 5.99, "amount": 5.99}, {"no": 2, "name": "sun serum", "qty": 1, "unit_price": 10, "amount": 10}] \
+        or [dict(i, no=str(i["no"])) for i in items] == [{"no": "1", "name": "face cream", "qty": 1, "unit_price": 5.99, "amount": 5.99}, {"no": "2", "name": "sun serum", "qty": 1, "unit_price": 10, "amount": 10}]
+    assert f["subtotal"] == 15.99 and f["discount"] == 0 and f["total"] == 15.99 and f["total_khr"] == 65559
+
+
+def test_balance_due_and_a_time_before_the_date():
+    f, _ = _values(extract(_slip_page([[("RECEIPT", 40)], [("Clip", 40), ("1", 300), ("2.25", 380), ("2.25", 480)], [("Total Qty: 1", 40)], [("Balance Due $", 40), ("2.25", 480)],
+                                       [("Balance Due KHR", 40), ("9,225", 480)], [("Opr :1042 Dara", 40)], [("Date:20:33 16Dec26", 40)]]), "receipt"))
+    assert f["total"] == 2.25 and f["total_khr"] == 9225 and f["currency"] == "USD" and f["cashier"] == "1042 Dara"
+    assert f["date"] == "2026-12-16" and f["time"] == "20:33"
+
+
+def test_how_far_a_page_leans():
+    def line(y, a, w=300, h=20):
+        c, s = np.cos(np.radians(a)), np.sin(np.radians(a))
+        return [[x * c - v * s + 50, x * s + v * c + 50] for x, v in ((0, y), (w, y), (w, y + h), (0, y + h))]
+
+    assert abs(P.tilt([line(40 * k, 11) for k in range(8)]) - 11) < 0.01 and abs(P.tilt([line(40 * k, -6) for k in range(8)]) + 6) < 0.01
+    assert P.tilt([line(40 * k, 11) for k in range(3)]) == 0.0          # too few lines to say

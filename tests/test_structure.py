@@ -201,3 +201,47 @@ def test_a_table_that_runs_into_the_footer_gives_the_line_back():
     assert t["box"] == [0, 0, 200, 60] and f["box"] == [0, 60, 200, 120]
     t, f = part_footer(lines, [region("table", 0, 0, 200, 50), region("footer", 0, 55, 200, 120)])
     assert t["box"][3] == 50 and f["box"][1] == 55
+
+
+def test_a_receipt_table_that_starts_too_high_and_stops_among_the_totals():
+    from nary.structure import fit_tables, slip_cells
+    rows = [[("អតិថិជន: Dara", 20, 160, 0), ("No: A12", 300, 380, 1)], [("Date: 03/01/2026", 20, 200, 0)],
+            [("បរិយាយ", 20, 100, 0), ("ចំនួន តំលៃ", 220, 330, 0), ("សរុប", 400, 450, 0)],
+            [("Tea", 20, 60, 0), ("1", 230, 240, 0), ("1,500", 285, 330, 0), ("1,500", 400, 450, 0)],
+            [("Rice", 20, 60, 0), ("2", 230, 240, 0), ("4,000", 285, 330, 0), ("8,000", 400, 450, 0)],
+            [("សរុប", 200, 260, 0), ("9,500", 400, 450, 0)], [("សរុបចុងក្រោយ", 140, 260, 2), ("9,500", 400, 450, 3)]]
+    lines = [{"text": t, "polygon": [[a, 30 * k], [b, 30 * k], [b, 30 * k + 20], [a, 30 * k + 20]], "region": r, "confidence": 0.9} for k, row in enumerate(rows) for t, a, b, r in row]
+    for i, x in enumerate(lines):
+        x["id"] = x["order"] = i
+
+    def regions():
+        out = [{"id": k, "label": n, "box": b, "order": k} for k, (n, b) in enumerate([("table", [15, 0, 455, 172]), ("form_value", [300, 0, 380, 20]),
+                                                                                         ("form_key", [140, 180, 260, 200]), ("form_value", [400, 180, 450, 200])])]
+        for r in out:
+            r["lines"] = [x["id"] for x in lines if x["region"] == r["id"]]
+        return out
+    drawn, before = regions(), [x["region"] for x in lines]
+    fit_tables(lines, drawn, grid=lambda r: True)                                    # a drawn grid is left alone
+    assert [x["region"] for x in lines] == before and len(drawn) == 4
+    rs = regions()
+    fit_tables(lines, rs)
+    table = rs[0]
+    assert [lines[i]["text"] for i in table["lines"]][:2] == ["បរិយាយ", "ចំនួន តំលៃ"] and [r["label"] for r in rs] == ["table", "form_value"]
+    assert lines[0]["region"] is None and lines[1]["region"] == 1 and table["box"][1] > 50 and table["box"][3] >= 200
+    cells = slip_cells([lines[i] for i in table["lines"]], **table["slip"])
+    got = {(c["row"], c["col"], c["colspan"]): " ".join(lines[i]["text"] for i in c["lines"]) for c in cells}
+    assert got[(0, 1, 2)] == "ចំនួន តំលៃ" and got[(1, 1, 1)] == "1" and got[(1, 2, 1)] == "1,500" and got[(2, 3, 1)] == "8,000"
+    assert got[(4, 0, 3)] == "សរុបចុងក្រោយ" and got[(4, 3, 1)] == "9,500"
+
+
+def test_only_the_lines_on_the_paper_are_told():
+    import numpy as np
+
+    from nary.tables import drawn
+    g = np.full((200, 400), 255, np.uint8)
+    lines = [{"id": k, "text": "x", "polygon": [[20, 20 + 40 * k], [120, 20 + 40 * k], [120, 40 + 40 * k], [20, 40 + 40 * k]]} for k in range(4)]
+    cells = [{"row": k, "col": 0, "rowspan": 1, "colspan": 1, "lines": [k]} for k in range(4)]
+    g[50, 10:390] = 0
+    for x in range(10, 390, 6):
+        g[89:91, x:x + 2] = 0
+    assert drawn(cells, lines, [10, 10, 390, 180], g) == {"columns": False, "under": {0: "line", 1: "dots"}}

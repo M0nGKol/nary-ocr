@@ -3,7 +3,7 @@
 A small, CPU-first Khmer OCR model trained from scratch, and the first step toward an
 open-source Khmer document AI model.
 
-**Status: v0.3 beta.** Nary reads whole pages and PDFs on a CPU: it finds the text lines, puts
+**Status: v0.5 beta.** Nary reads whole pages and PDFs on a CPU: it finds the text lines, puts
 them in reading order, reads them and gives each line a calibrated confidence. New in the beta, as
 a preview: a layout detector that finds titles, tables, form fields and stamps, and turns the page
 into structured Markdown. KHOB Level 1 (government letters): 4.26% page CER in reading order; KHOB
@@ -45,7 +45,8 @@ nary sign.jpg --modality scene         # or --modality auto: tries print and sce
 nary letter.jpg --region 0,0,1200,400    # only part of the page
 nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
 nary receipt.jpg --layout --format md  # v0.3 beta (preview): headings, tables, key: value fields
-nary receipt.jpg --format fields       # preview: shop, date, goods, total, ... as JSON
+nary receipt.jpg --format fields       # beta: shop, date, goods, total, ... as JSON
+nary lease.jpg --format fields --schema my_fields.json   # your own fields
 nary report.pdf --format md --out out/ --images   # also save pictures and figures in out/images/ and link them
 ```
 
@@ -58,7 +59,8 @@ figure as a file. The text is the same, except in tables and form fields, where 
 
 `page.to_fields()` names the facts of five kinds of documents (receipt, invoice, official letter, application form,
 certificate) and says which lines each was read from. It is right much more often on clean, simple pages than on real
-ones (67% F1 on 11 real pages), so check what it gives: [docs/FIELDS.md](docs/FIELDS.md).
+ones (70% F1 on 11 real Khmer pages, 65% on 100 real receipt photos from Indonesia), so check what it gives. With
+`page.to_fields(schema=...)` you name your own fields, for any kind of document: [docs/FIELDS.md](docs/FIELDS.md).
 
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,
 forms, letter headers), and the line reader reads each one. `confidence` is the chance that the line

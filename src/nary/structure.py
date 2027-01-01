@@ -216,6 +216,120 @@ def attach(lines: list[dict], regions: list[dict], cover: float = LINE_COVER) ->
     return out, lines
 
 
+def fit_tables(lines: list[dict], regions: list[dict], grid=lambda r: False) -> None:
+    """Receipts: the layout's table often starts at the customer and date above the heading row, and stops among the
+    totals. The lines above the heading row go back to the page when they are names and values, and a field name or answer
+    that stands in a row of the table, or right under it in the same columns, becomes part of it. Only such tables are touched: not one that starts with its
+    heading row, has numbered rows, or a drawn grid (`grid`). Changes both lists."""
+    from .extract import _COLS, _KEYS, SEP, find_date, match
+    info = {ln["id"]: ln for ln in lines}
+    names = {**_KEYS["receipt"], **_KEYS["invoice"]}
+    emptied: set[int] = set()
+    lean = [(p[1][1] - p[0][1]) / (p[1][0] - p[0][0]) for ln in lines if len(p := ln["polygon"]) == 4 and p[1][0] - p[0][0] > 4 * abs(p[3][1] - p[0][1]) > 0]
+    lean = float(np.median(lean)) if len(lean) > 3 else 0.0                     # a page held askew
+    for r in regions:
+        if r["label"] != "table" or len(r["lines"]) < 4:
+            continue
+        box = {i: line_box(ln) for i, ln in info.items()}
+        mid = {i: (b[1] + b[3]) / 2 - lean * (b[0] + b[2]) / 2 for i, b in box.items()}
+        rows: list[list[int]] = []
+        for i in sorted(r["lines"], key=mid.get):
+            if rows and abs(mid[i] - np.mean([mid[j] for j in rows[-1]])) < 0.5 * (box[i][3] - box[i][1]):
+                rows[-1].append(i)
+            else:
+                rows.append([i])
+        heads = [k for k, row in enumerate(rows[:6]) if len({m[0] for i in row for w in [info[i]["text"], *info[i]["text"].split()] if (m := match(w, _COLS, 0.85))}) >= 2]
+        above = [i for row in rows[:heads[0]] for i in row] if heads else []
+        told = lambda t: bool(re.search(SEP + "|\u17c8\\s", t) or find_date(t) or match(t, names, 0.9))               # noqa: E731
+        numbered = heads and any((match(info[i]["text"], _COLS, 0.85) or ("",))[0] == "no" for i in rows[heads[0]])
+        if not above or numbered or not all(any(told(info[i]["text"]) for i in row) for row in rows[:heads[0]]) or grid(r):
+            continue
+        for i in above:
+            info[i]["region"] = None
+        r["lines"] = [i for i in r["lines"] if i not in above]
+        r["box"] = [r["box"][0], round(max(box[i][3] for i in above) * 0.5 + min(box[i][1] for i in rows[heads[0]]) * 0.5, 1), *r["box"][2:]]
+        x0, _, x1, _ = r["box"]
+        own = set(r["lines"])
+        last = max(own, key=mid.get)
+        loose = [i for i, ln in info.items() if i not in own and i not in above and ln.get("region") is not None and mid[i] > min(mid[j] for j in own) - 2
+                 and regions[ln["region"]]["label"] in ("form_key", "form_value") and x0 <= (box[i][0] + box[i][2]) / 2 <= x1]
+        for i in sorted(loose, key=mid.get):
+            h = box[i][3] - box[i][1]
+            if mid[i] <= mid[last] + 0.5 * h or mid[i] - mid[last] < 2.0 * h:          # in a row, or the next row down
+                old = regions[info[i]["region"]]
+                old["lines"] = [j for j in old["lines"] if j != i]
+                if not old["lines"]:
+                    emptied.add(old["id"])
+                info[i]["region"] = r["id"]
+                own.add(i)
+                last = max(last, i, key=mid.get)
+        r["lines"] = sorted(own, key=lambda i: info[i]["order"])
+        r["box"][3] = round(max(r["box"][3], *(box[i][3] for i in own)), 1)
+        r["slip"] = {"head": rows[heads[0]], "lean": lean}                          # its columns follow the heading row: slip_cells
+    keep = [r for r in regions if r["lines"] or r["id"] not in emptied]
+    new = {r["id"]: k for k, r in enumerate(keep)}
+    for k, r in enumerate(keep):
+        r["id"] = r["order"] = k
+    for ln in lines:
+        if ln.get("region") is not None:
+            ln["region"] = new[ln["region"]]
+    regions[:] = keep
+
+
+def slip_cells(lines: list[dict], head: list[int], lean: float = 0.0) -> list[dict]:
+    """Cells of a receipt's goods and totals: the words of the heading row (ids in `head`) give the columns, and a total is
+    its name across them with the amount in the last one."""
+    from .extract import _KEYS, MONEY, match
+    info = {ln["id"]: ln for ln in lines if (ln.get("text") or "").strip()}
+    box = {i: line_box(ln) for i, ln in info.items()}
+    mid = {i: (b[1] + b[3]) / 2 - lean * (b[0] + b[2]) / 2 for i, b in box.items()}
+    words: list[tuple[float, float, int]] = []                # x0, x1, line id
+    for i in sorted((i for i in head if i in info), key=lambda i: box[i][0]):
+        t, (a, _, b, _) = info[i]["text"].strip(), box[i]
+        at = 0
+        for w in t.split():
+            at = t.index(w, at)
+            words.append((a + (b - a) * at / len(t), a + (b - a) * (at + len(w)) / len(t), i))
+            at += len(w)
+    cuts = [(p[1] + q[0]) / 2 for p, q in zip(words, words[1:])]
+    col = lambda i: sum((box[i][0] + box[i][2]) / 2 > c for c in cuts)               # noqa: E731
+    sums = {f: v for t in ("receipt", "invoice") for f, v in _KEYS[t].items() if f in MONEY}
+    out: list[dict] = []
+
+    def put(row, c, span, ids):
+        out.append({"row": row, "col": c, "rowspan": 1, "colspan": span, "lines": ids})
+        if c + span == len(words) or c == 0 and span > 1 or c and re.search(r"[\d០-៩]", info[ids[0]]["text"]):
+            out[-1]["align"] = "right"                        # amounts and the names of totals
+
+    for i in dict.fromkeys(w[2] for w in words):
+        at = [k for k, w in enumerate(words) if w[2] == i]
+        put(0, at[0], len(at), [i])
+    rows: list[list[int]] = []
+    for i in sorted((i for i in info if i not in head), key=mid.get):
+        if rows and abs(mid[i] - np.mean([mid[j] for j in rows[-1]])) < 0.5 * (box[i][3] - box[i][1]):
+            rows[-1].append(i)
+        else:
+            rows.append([i])
+    n, totals = len(words), False
+    for k, row in enumerate(rows, 1):
+        row.sort(key=lambda i: box[i][0])
+        totals = totals or any(match(info[i]["text"], sums, 0.9) for i in row)
+        if totals and len(row) > 1 and col(row[-1]) == n - 1 and n > 1:
+            name = [i for i in row[:-1] if col(i) == 0 and n > 2] if len(row) > 2 else []
+            rest = [i for i in row[:-1] if i not in name]
+            if name:
+                put(k, 0, 1, name)
+            if rest:
+                put(k, 1 if name else 0, n - 2 if name else n - 1, rest)
+            put(k, n - 1, 1, [row[-1]])
+            continue
+        for c in range(n):
+            ids = [i for i in row if col(i) == c]
+            if ids:
+                put(k, c, 1, ids)
+    return out
+
+
 def part_footer(lines: list[dict], regions: list[dict]) -> list[dict]:
     """A table box that runs into the footer under it: the line both hold goes to the footer."""
     regions = [dict(r, box=list(r["box"])) for r in regions]

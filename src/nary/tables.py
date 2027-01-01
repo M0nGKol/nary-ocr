@@ -54,6 +54,12 @@ def cells(lines: list[dict], box=None, gray: np.ndarray | None = None) -> list[d
     return _named(*_gaps(quads, texts, rules), ids, texts)
 
 
+def has_grid(lines: list[dict], box, gray: np.ndarray) -> bool:
+    """Are the cells of this table drawn on the page?"""
+    items = [x for x in lines if (x.get("text") or "").strip()]
+    return bool(items) and _grid([_quad(x["polygon"]) for x in items], [x["text"] for x in items], box, gray)[3] is not None
+
+
 def snap(regions: list[dict], gray: np.ndarray, same: float = 0.5) -> list[dict]:
     """Table boxes moved to the drawn grid they belong to: the layout detector's box is often a row or a column
     too small or too big. The grid is a connected group of long horizontal and vertical lines whose box overlaps
@@ -1291,3 +1297,54 @@ def _heading(its, boxes, cols):
         if at[i] not in done:
             rest.setdefault(at[i], []).append(i)
     return out + [(0, c, 2, 1, v) for c, v in rest.items()]
+
+
+def drawn(cells: list[dict], lines: list[dict], box, gray: np.ndarray, lean: float = 0.0) -> dict | None:
+    """Which lines a table really has on the paper: {"columns": bool, "under": {row: "line" or "dots"}}, row -1 is the line
+    above the first row. None when the rows cannot be told. For showing the table as it is; the cells do not change."""
+    by = {x["id"]: np.asarray(x["polygon"], float).reshape(-1, 2) for x in lines}
+    rows: dict[int, list] = {}
+    for c in cells:
+        for i in c["lines"]:
+            if i in by and c.get("rowspan", 1) == 1:
+                q = by[i]
+                cx = q[:, 0].mean()
+                h = float(np.linalg.norm(q[3] - q[0])) if len(q) == 4 else float(np.ptp(q[:, 1]))
+                rows.setdefault(c["row"], []).append((q[:, 1].mean() - lean * (cx - box[0]), h))
+    if not rows:
+        return None
+    n = max(rows) + 1
+    mid = {r: float(np.median([y for y, _ in v])) for r, v in rows.items()}
+    h = float(np.median([b for v in rows.values() for _, b in v]))
+    x0, x1 = max(0, int(box[0])), min(gray.shape[1], int(box[2]) + 1)
+    w = x1 - x0
+    if w < 40 or h < 6:
+        return None
+    M = np.float32([[1, 0, -x0], [-lean, 1, lean * x0]])      # the page's slant taken out
+    flat = cv2.warpAffine(gray, M, (w, gray.shape[0]), borderMode=cv2.BORDER_REPLICATE)
+    k = max(11, int(h) // 2 * 2 + 1)
+    ink = (cv2.adaptiveThreshold(flat, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, k, 10) > 0).astype(np.uint8)
+    joined = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((1, max(3, int(0.45 * h))), np.uint8))
+    parts = np.array_split(np.arange(w), 8)                   # paper bends: each eighth of the line may lie a little higher or lower
+
+    def between(a: float, b: float) -> str | None:
+        a, b = max(0, int(a)), min(ink.shape[0], int(b))
+        if b - a < 2:
+            return None
+        full = [cv2.dilate(ink[a:b, p[0]:p[-1] + 1], np.ones((3, 1), np.uint8)).mean(1).max() for p in parts]
+        dots = [cv2.dilate(joined[a:b, p[0]:p[-1] + 1], np.ones((3, 1), np.uint8)).mean(1).max() for p in parts]
+        if np.median(full) > 0.85:
+            return "line"
+        return "dots" if np.median(dots) > 0.85 else None
+    under = {}
+    got = sorted(mid)
+    for r, nxt in zip([-1] + got, got + [n]):
+        a = mid[r] + 0.3 * h if r >= 0 else mid[got[0]] - 1.4 * h
+        b = mid[nxt] - 0.35 * h if nxt < n else mid[got[-1]] + 1.4 * h
+        kind = between(a, min(b, a + 2.5 * h))
+        if kind:
+            under[r] = kind
+    top, bottom = max(0, int(mid[got[0]] - h)), int(mid[got[-1]] + h)
+    tall = cv2.morphologyEx(ink[top:bottom], cv2.MORPH_OPEN, np.ones((max(8, int(2.2 * h)), 1), np.uint8))
+    columns = bool(len(got) > 1 and np.count_nonzero(cv2.dilate(tall, np.ones((1, 5), np.uint8)).mean(0) > 0.6) >= 3)
+    return {"columns": columns, "under": under}

@@ -59,10 +59,14 @@ label.sm{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute
 .paper table{position:absolute;border-collapse:collapse;table-layout:fixed;line-height:1.35}
 .paper td{border:1px solid #6B675F;padding:0 4px;overflow-wrap:anywhere}
 .paper td.open{border-style:none}
+.paper .bare td{border:none}.paper .bare tr.u-line td{border-bottom:1px solid #6B675F}.paper .bare tr.u-dots td{border-bottom:1.5px dotted #8A857C}.paper .bare tr.u-line0 td{border-top:1px solid #6B675F}.paper .bare tr.u-dots0 td{border-top:1.5px dotted #8A857C}
 .paper tr:first-child td.h{font-weight:600}
 button.x,button.w{border:none;font-family:inherit;font-size:inherit;font-weight:inherit;color:inherit;text-align:inherit;line-height:inherit}
 button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
 .paper button[data-l]{background:none}.paper mark{background:#FDE68A;color:inherit;border-radius:2px}.paper .low.line{text-decoration:underline #D97706 1.5px;text-underline-offset:0.38em;text-decoration-skip-ink:none}.paper .low:hover{background:#FEF3C7}
+.paper .poor{background:#FDE68A!important;border-radius:2px}.paper [data-l]{cursor:text}.paper span[data-l]:hover{background:#EEF2FF}
+[data-fact]{display:inline-block;min-width:3em;border-radius:4px;padding:1px 4px;margin:-1px -4px;cursor:text}[data-fact]:hover{box-shadow:0 0 0 1px var(--line)}[data-fact]:focus{outline:2px solid var(--accent);background:var(--field);color:var(--ink)}
+.hint{font-size:13px;color:var(--muted);margin:0 0 10px}
 .paper .ink{display:inline-block;padding:0;vertical-align:middle;max-width:100%}.paper .ink canvas{position:static;display:block;margin:0;max-width:100%;mix-blend-mode:multiply;pointer-events:none}
 .box .low{background:#FDE68A}
 .paper .act,.paper .low.act{background:#E0E7FF;box-shadow:0 0 0 2px #4F46E5}
@@ -72,7 +76,7 @@ button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
 .flow .row{display:flex;gap:12px;padding:8px 0;border-bottom:1px dotted #A8A39A}.flow .row>:first-child{flex:0 0 38%;color:#4B4740}.flow .row>:last-child{flex:1;color:#1E3A8A}
 .flow .none{color:#6B675F;font:14px Inter,sans-serif}
 .flow canvas{max-width:100%;height:auto;display:block;margin:0 auto 12px}
-.flow .tw{overflow-x:auto;margin:0 0 12px}.flow table{position:static;table-layout:auto;border-collapse:collapse;font-size:14px}.flow td{border:1px solid #6B675F;padding:4px 8px;overflow-wrap:break-word}
+.flow .tw{overflow-x:auto;margin:0 0 12px}.flow table{position:static;table-layout:auto;border-collapse:collapse;font-size:14px}.flow table:not(.bare) td{border:1px solid #6B675F}.flow td{padding:4px 8px;overflow-wrap:break-word}
 .pop{position:absolute;z-index:8;width:330px;max-width:calc(100% - 16px);padding:14px;border-radius:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line2);box-shadow:0 16px 40px rgba(0,0,0,.4);font:14px/1.45 Inter,"Noto Sans Khmer",sans-serif;display:flex;flex-direction:column;gap:10px}
 .pop.sheeted{position:fixed;left:8px;right:8px;bottom:8px;width:auto;max-width:none}
 .pop .h{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
@@ -82,7 +86,7 @@ button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
 .pop .b{display:flex;gap:8px}.pop .b .pri{flex:1}
 .pop .btn{min-height:44px}.pop .btn.sq{width:44px}
 .foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;min-height:60px;padding:7px 14px;border-top:1px solid var(--line)}
-.foot p{margin:0;display:flex;align-items:center;gap:10px}.cnt{background:#FDE68A;color:#1C1B19;border-radius:4px;padding:2px 8px;font-weight:700}
+.foot p{margin:0;display:flex;align-items:center;gap:10px}.tip{color:var(--muted);font-size:13px}.cnt{background:#FDE68A;color:#1C1B19;border-radius:4px;padding:2px 8px;font-weight:700}
 .foot div{display:flex;align-items:center;gap:12px}
 .plain{max-width:860px;margin:0 auto}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;margin-bottom:14px}
@@ -151,7 +155,8 @@ const rlabel = (p, l) => l.region == null || !p.reg[l.region] ? null : p.reg[l.r
 const isTex = (p, l) => l.region != null && p.reg[l.region] && p.reg[l.region].latex;       // a formula is shown as its picture, its LaTeX is under Data
 const hiddenLine = (p, l) => isTex(p, l) || CUT.includes(rlabel(p, l)) || p.away.includes(l.id);
 const isLow = (p, l) => l.confidence != null && l.confidence < THR && !done[p.n + ':' + l.id] && !FILLER.test(l.text) && !hiddenLine(p, l);
-const isInk = (p, l) => isLow(p, l) && l.confidence < 0.5;   // most likely misread: its picture says more than the text
+const isInk = (p, l) => isLow(p, l) && !/[\p{L}\p{N}]/u.test(l.text);   // nothing was read: its picture; everything else is text that can be changed
+const isPoor = (p, l) => isLow(p, l) && l.confidence < 0.5;      // most likely misread: all of it is yellow
 const open = (p) => p.lines.filter((l) => isLow(p, l));
 const rect = (l) => { const x = l.polygon.map((q) => q[0]), y = l.polygon.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
 function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); setTimeout(() => e.classList.remove('on'), 1800); }
@@ -215,7 +220,7 @@ function lineHTML(p, l, cls, style, text){
   const low = isLow(p, l), t = text == null ? l.text : text, k = `${cls}${low ? ' low' : ''}`, sub = l.text.indexOf(t);
   if (isInk(p, l)) return `<button class="${k} ink" data-l="${l.id}" data-ink style="${style}" aria-label="Check, hard to read: ${esc(t)}"></button>`;
   const u = {text: t, unsure: (l.unsure || []).map(([a, b]) => { const o = Array.from(l.text.slice(0, Math.max(0, sub))).length, n = Array.from(t).length; return [Math.max(0, a - o), Math.min(n, b - o)]; }).filter(([a, b]) => b > a)};
-  return low ? `<button class="${k}${u.unsure.length ? '' : ' line'}" data-l="${l.id}" style="${style}" aria-label="Check: ${esc(t)}">${marked(u)}</button>` : `<span class="${k}" data-l="${l.id}" style="${style}">${esc(t)}</span>`;
+  return low ? `<button class="${k}${isPoor(p, l) ? ' poor' : u.unsure.length ? '' : ' line'}" data-l="${l.id}" style="${style}" aria-label="Check: ${esc(t)}">${marked(u)}</button>` : `<span class="${k}" data-l="${l.id}" style="${style}">${esc(t)}</span>`;
 }
 function cellHTML(p, c){                           // a cell's text, line by line, so that each line can be checked
   let at = 0, out = '';
@@ -272,6 +277,26 @@ function tableShape(p, r, L, box){                 // column widths and row heig
 }
 const tdOpen = (c, head, extra) => { const ok = (v, a, d) => (a.includes(v) ? v : d); return `<td${head ? ' class="h"' : ''}${c.rowspan ? ` rowspan="${+c.rowspan}"` : ''}${c.colspan ? ` colspan="${+c.colspan}"` : ''} style="text-align:${ok(c.align, ['center', 'right'], 'left')};vertical-align:${ok(c.valign, ['top', 'bottom'], 'middle')}${extra || ''}">`; };
 
+const bare = (p, id) => { const u = (p.reg[id] || {}).rules; return u && !u.columns ? u.under : null; };      // no grid on the paper: only the lines it has
+const trOpen = (p, id, i, extra) => { const u = bare(p, id), k = u ? [u[i] || '', i === 0 && u[-1] ? u[-1] + '0' : ''].filter((x) => /^(line|dots)0?$/.test(x)).map((x) => 'u-' + x).join(' ') : ''; return `<tr${k ? ` class="${k}"` : ''}${extra || ''}>`; };
+function apart(sheet){                            // the lines of a photo stand closer than type needs: rows that touch move down
+  const top = sheet.getBoundingClientRect().top, all = [...sheet.children].map((e) => { const b = e.getBoundingClientRect(), t = e.classList.contains('x') || e.tagName === 'TABLE'; return {e, t, l: b.left, r: b.right, a: b.top - top, b: b.bottom - top, m: (b.top + b.bottom) / 2 - top}; });
+  const real = all.filter((x) => x.t).sort((x, y) => (x.e.tagName === 'TABLE' ? x.a + 1 : x.m) - (y.e.tagName === 'TABLE' ? y.a + 1 : y.m)), rows = [];
+  real.forEach((x) => { const r = rows[rows.length - 1]; if (r && x.e.tagName !== 'TABLE' && r[0].e.tagName !== 'TABLE' && Math.abs(x.m - r[0].m) < 0.45 * Math.min(x.b - x.a, r[0].b - r[0].a)) r.push(x); else rows.push([x]); });
+  const done = [], moves = []; let d = 0;
+  rows.forEach((row) => {
+    row.sort((x, y) => x.l - y.l).forEach((x, i) => {      // two texts of one row run into each other: smaller type
+      const n = row[i + 1]; if (!n || n.l >= x.r - 1 || x.e.tagName === 'TABLE') return;
+      const k = Math.max(0.7, (n.l - x.l - 3) / (x.r - x.l)); x.e.style.fontSize = parseFloat(getComputedStyle(x.e).fontSize) * k + 'px';
+    });
+    row.forEach((x) => done.forEach((y) => { if (x.l < y.r - 2 && y.l < x.r - 2) d = Math.max(d, y.end + 1 - x.a); }));
+    moves.push([Math.min(...row.map((x) => x.a)), d]);
+    row.forEach((x) => { x.end = x.b + d; x.move = d; done.push(x); });
+  });
+  if (!d) return;
+  all.forEach((x) => { const v = x.t ? x.move : moves.reduce((s, [y, k]) => (y <= x.m ? k : s), 0); if (v) x.e.style.marginTop = (parseFloat(x.e.style.marginTop) || 0) + v + 'px'; });
+  sheet.style.height = parseFloat(sheet.style.height) + d + 'px';
+}
 function paper(){
   const p = P(), well = $('wellB'), [X0, Y0, X1, Y1] = p.paper, W = X1 - X0, H = Y1 - Y0;
   const {L, R, U} = place(p), size = sizes(p, L), sheet = document.createElement('div');
@@ -294,7 +319,7 @@ function paper(){
   Object.keys(tables).forEach((id) => {
     const r = {grid: tables[id]}, box = R[id].slice(), ls = p.lines.filter((l) => l.region === +id).map((l) => size[l.id]).filter(Boolean).sort((a, b) => a - b);
     const sh = tableShape(p, r, L, box), f = ls.length ? ls[ls.length >> 1] : 14;
-    out.push(`<table data-t="${id}" data-f="${f * s}" data-h="${(box[3] - box[1]) * s}" style="left:${px(box[0] - X0)};top:${px(box[1] - Y0)};width:${px(box[2] - box[0])};font-size:${px(f)}"><colgroup>${sh.cols.map((w) => `<col style="width:${px(w)}">`).join('')}</colgroup><tbody>${r.grid.map((row, i) => `<tr style="height:${px(sh.rows[i])}">${row.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</tbody></table>`);
+    out.push(`<table${bare(p, id) ? ' class="bare"' : ''} data-t="${id}" data-f="${f * s}" data-h="${(box[3] - box[1]) * s}" style="left:${px(box[0] - X0)};top:${px(box[1] - Y0)};width:${px(box[2] - box[0])};font-size:${px(f)}"><colgroup>${sh.cols.map((w) => `<col style="width:${px(w)}">`).join('')}</colgroup><tbody>${r.grid.map((row, i) => `${trOpen(p, id, i, ` style="height:${px(sh.rows[i])}"`)}${row.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</tbody></table>`);
   });
   sheet.innerHTML = out.join('');
   inks(p, sheet, s);
@@ -307,6 +332,7 @@ function paper(){
   });
   well.replaceChildren(sheet);
   sheet.querySelectorAll('table[data-t]').forEach((t) => { let f = +t.dataset.f; for (let i = 0; i < 12 && t.offsetHeight > +t.dataset.h * 1.03; i++) { f *= 0.94; t.style.fontSize = f + 'px'; } });
+  apart(sheet);
   const texts = [...sheet.querySelectorAll(':scope > .x')].map((x) => x.getBoundingClientRect());      // other text in an empty cell: no cell there
   sheet.querySelectorAll('table[data-t] tr').forEach((tr) => {
     const td = [...tr.cells], bare = td.map((c) => !c.textContent.trim() && !c.querySelector('[data-l]'));
@@ -329,7 +355,7 @@ function flow(){                                   // a phone: the same document
     if (b.kind === 'list_item') return `<p class="li"><span aria-hidden="true">•</span><span>${one(b, ' ')}</span></p>`;
     if (b.kind === 'caption' || b.kind === 'footnote') return `<p class="it">${one(b, ' ')}</p>`;
     if (b.kind === 'fields') return b.pairs.map((q) => `<div class="row"><span>${q.colon ? esc(q.key) : part(q.key_lines, q.key_line)}</span><span>${q.value ? (q.colon ? esc(q.value) : part(q.value_lines, q.value_line)) : '<span class="none">Empty</span>'}</span></div>`).join('');
-    if (b.kind === 'table') return `<div class="tw"><table data-t="${b.region}">${b.grid.map((r, i) => `<tr>${r.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</table></div>`;
+    if (b.kind === 'table') return `<div class="tw"><table${bare(p, b.region) ? ' class="bare"' : ''} data-t="${b.region}">${b.grid.map((r, i) => `${trOpen(p, b.region, i)}${r.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</table></div>`;
     if ((b.kind === 'placeholder' || PICTURES.includes(b.label)) && p.reg[b.region]) { pics.push(p.reg[b.region]); return '<i data-pic></i>'; }
     if (b.label === 'ornament') return '';
     if (b.kind === 'formula' && p.reg[b.region]) { pics.push(p.reg[b.region]); return '<i data-pic></i>'; }
@@ -358,16 +384,23 @@ function fieldsOf(){ const o = []; D.pages.forEach((p) => p.blocks.forEach((b) =
 function tablesOf(){ const o = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'table' && b.grid.length && o.push({p, grid: b.grid}))); return o; }
 const doubt = (p, ids) => (ids || []).some((i) => p.by[i] && isLow(p, p.by[i]));
 const KINDS = {receipt: 'Receipt', invoice: 'Invoice', official_letter: 'Official letter', application_form: 'Application form', certificate: 'Certificate'};
-const named = (k) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()).replace(/khr$/, 'in riel');
+const named = (k) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()).replace(/khr$/, 'in riel').replace(/usd$/, 'in dollars');
 const say = (v) => Array.isArray(v) ? v.join('\n') : typeof v === 'number' ? v.toLocaleString('en-US', {maximumFractionDigits: 4}) : String(v);
+function factAt(d){ const [n, a, b] = d.split('|'), f = D.pages[+n].facts; return a === '' ? f.fields[b] : f.items[+a][b]; }
+function setFact(el){                              // what the person typed is the value; a number stays a number
+  const x = factAt(el.dataset.fact), t = el.innerText.replace(/\u00a0/g, ' ').trim(), num = t.replace(/,/g, '');
+  x.value = Array.isArray(x.value) ? t.split('\n').map((s) => s.trim()).filter(Boolean) : typeof x.value === 'number' && /^-?\d+(\.\d+)?$/.test(num) ? +num : t;
+  x.changed = true; el.classList.remove('low');
+}
 function factsHTML(p, many){                       // what the page says, by name: shop, date, total, ...
   const f = p.facts; if (!f) return '';
-  const cell = (x) => x ? `<span${doubt(p, x.lines) ? ' class="low"' : ''}>${esc(say(x.value)).replace(/\n/g, '<br>')}</span>` : '', bad = f.checks.filter((c) => !c.ok);
+  const cell = (x, at) => x ? `<span contenteditable="true" spellcheck="false" role="textbox" aria-label="${esc(named(at.split('|').pop()))}" data-fact="${p.n}|${at}"${doubt(p, x.lines) && !x.changed ? ' class="low"' : ''}>${esc(say(x.value)).replace(/\n/g, '<br>')}</span>` : '', bad = f.checks.filter((c) => !c.ok);
   const cols = [...new Set(f.items.flatMap((i) => Object.keys(i)))].sort((a, b) => ['no', 'name', 'qty', 'unit', 'unit_price', 'amount'].indexOf(a) - ['no', 'name', 'qty', 'unit', 'unit_price', 'amount'].indexOf(b));
   return `<div class="sub"><h4>${KINDS[f.doc_type] || 'Document'}${many ? `, page ${p.number}` : ''}</h4><button class="btn" data-facts="${p.n}">.json</button></div>` +
+    '<p class="hint">Click a value to change it. The downloads use your changes. Yellow: please check.</p>' +
     (bad.length ? `<p class="warn">The numbers do not add up, so one is likely misread or missing: ${bad.map((c) => esc(c.check)).join('; ')}.</p>` : '') +
-    `<div class="box"><table><tbody>${Object.entries(f.fields).map(([k, x]) => `<tr><th scope="row">${esc(named(k))}</th><td>${cell(x)}</td></tr>`).join('')}</tbody></table></div>` +
-    (f.items.length ? `<div class="box"><table><thead><tr>${cols.map((c) => `<th scope="col">${esc(named(c))}</th>`).join('')}</tr></thead><tbody>${f.items.map((i) => `<tr>${cols.map((c) => `<td>${cell(i[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '');
+    `<div class="box"><table><tbody>${Object.entries(f.fields).map(([k, x]) => `<tr><th scope="row">${esc(named(k))}</th><td>${cell(x, '|' + k)}</td></tr>`).join('')}</tbody></table></div>` +
+    (f.items.length ? `<div class="box"><table><thead><tr>${cols.map((c) => `<th scope="col">${esc(named(c))}</th>`).join('')}</tr></thead><tbody>${f.items.map((i, n) => `<tr>${cols.map((c) => `<td>${cell(i[c], n + '|' + c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '');
 }
 function data(){
   const F = fieldsOf(), T = tablesOf(), many = D.pages.length > 1, M = D.pages.flatMap((p) => p.blocks.filter((b) => b.kind === 'formula' && b.latex).map((b) => b.latex)), facts = D.pages.map((p) => factsHTML(p, many)).join('');
@@ -448,7 +481,7 @@ function change(p, l, v){                          // the new text everywhere: l
     (b.grid || []).forEach((r) => r.forEach((c) => { if ((c.lines || []).includes(l.id)) c.text = sw(c.text); }));
   });
   if (p.facts) Object.values(p.facts.fields).concat(...p.facts.items.map((i) => Object.values(i)), p.facts.other).forEach((x) => {
-    if (x.lines.includes(l.id) && sw(x.text) !== x.text) { x.text = sw(x.text); x.value = Array.isArray(x.value) ? x.value.map(sw) : x.text; }
+    if (x.lines.includes(l.id) && sw(x.text) !== x.text) { x.text = sw(x.text); const n = x.text.replace(/[\u17e0-\u17e9]/g, (c) => c.charCodeAt(0) - 0x17e0).replace(/[^\d.]/g, ''); x.value = Array.isArray(x.value) ? x.value.map(sw) : typeof x.value === 'number' && /^\d+(\.\d+)?$/.test(n) ? +n : x.text; x.changed = true; }
   });
   (p.json.lines || []).forEach((x) => { if (x.id === l.id) { x.read = x.read || old; x.text = v; } });
   const e = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), md = D.md[p.n];
@@ -465,7 +498,7 @@ function side(){
   $('tabs').innerHTML = [['doc', 'Document'], ['data', 'Data'], ['text', 'Text'], ['json', 'JSON']].map(([k, n]) => `<button data-tab="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('');
   const n = open(p).length, conf = p.lines.some((l) => l.confidence != null);
   $('left').innerHTML = !p.lines.length ? 'No text found on this page' : !conf ? 'Exact text from the PDF' : n ? `<span class="cnt">${n}</span>${n === 1 ? 'place' : 'places'} to check` : 'Nothing left to check';
-  $('start').hidden = !n; highlight();
+  $('start').hidden = !n; if (S.tab === 'doc' && conf) $('left').innerHTML += '<span class="tip">Click any text to change it</span>'; highlight();
 }
 function all(){
   const p = P(), im = $('img');
@@ -483,11 +516,13 @@ const MD = () => D.md.join('\n\n---\n\n'), TXT = () => D.pages.map((p) => p.line
 function download(k){
   if (k === 'md') save(D.name + '.md', MD(), 'text/plain;charset=utf-8');
   if (k === 'txt') save(D.name + '.txt', TXT(), 'text/plain;charset=utf-8');
-  if (k === 'json') save(D.name + '.json', JSON.stringify(D.pages.map((p) => p.json), null, 1), 'application/json');
+  if (k === 'json') save(D.name + '.json', JSON.stringify(D.pages.map((p) => p.facts ? {...p.json, fields: p.facts} : p.json), null, 1), 'application/json');
   if (k === 'csv') { const F = fieldsOf(); F.length ? save(D.name + '.fields.csv', csv([['field', 'value', 'page']].concat(F.map((f) => f.slice(0, 3)))), 'text/csv;charset=utf-8') : toast('No form fields on these pages'); }
 }
 const menu = (on) => { $('menu').hidden = !on; $('dl').setAttribute('aria-expanded', on); };
 
+document.addEventListener('input', (e) => { const el = e.target.closest && e.target.closest('[data-fact]'); if (el) setFact(el); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.closest && e.target.closest('[data-fact]')) { e.preventDefault(); e.target.blur(); } });
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button, [data-l]'); if (!e.target.closest('#dl')) menu(false);
   if (!t) return; const d = t.dataset;
@@ -504,7 +539,7 @@ document.addEventListener('click', (e) => {
   else if (t.id === 'accept') accept();
   else if (t.id === 'skip') select(next(S.sel));
   else if (t.id === 'close') select(null);
-  else if (d.l !== undefined && !e.target.closest('#pop')) { const id = +d.l; if (S.tab === 'doc' && (t.tagName === 'BUTTON' || S.sel != null)) select(id); else if (S.tab === 'text') { S.sel = S.sel === id ? null : id; overlay(); } }
+  else if (d.l !== undefined && !e.target.closest('#pop')) { const id = +d.l; if (S.tab === 'doc' && window.getSelection().isCollapsed) select(id); else if (S.tab === 'text') { S.sel = S.sel === id ? null : id; overlay(); } }
 });
 $('page').addEventListener('click', (e) => { const p = P(), r = $('page').getBoundingClientRect(), id = near(p, (e.clientX - r.left) / r.width * p.width, (e.clientY - r.top) / r.height * p.height); if (id != null && S.view === 'both' && S.tab === 'doc' && !hiddenLine(p, p.by[id])) select(id); });
 $('page').addEventListener('mousemove', (e) => { const p = P(), r = $('page').getBoundingClientRect(), id = near(p, (e.clientX - r.left) / r.width * p.width, (e.clientY - r.top) / r.height * p.height); if (id !== S.hov) { S.hov = id; overlay(); highlight(); } });

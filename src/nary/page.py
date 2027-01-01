@@ -230,6 +230,32 @@ def straighten(gray: np.ndarray, poly, pad: float = PAD) -> np.ndarray | None:
     return cv2.warpPerspective(gray, M, (w + 2 * m, h + 2 * m), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
+# A photo held askew by more than this many degrees is turned straight before reading (PageReader.level). Below it, the
+# line boxes follow the tilt well enough.
+LEVEL_FROM, LEVEL_LINES = 4.0, 5
+
+
+def tilt(quads) -> float:
+    """How far the text lines lean, in degrees (clockwise positive): the median over the long ones, by length."""
+    lean = []
+    for q in quads:
+        q = order_quad(np.float32(q)) if len(q) == 4 else None
+        if q is None:
+            continue
+        v, w = q[1] - q[0], float(np.linalg.norm(q[1] - q[0]))
+        if w > 4 * max(1.0, float(np.linalg.norm(q[3] - q[0]))):
+            lean.append((float(np.degrees(np.arctan2(v[1], v[0]))), w))
+    if len(lean) < LEVEL_LINES:
+        return 0.0
+    lean.sort()
+    half = sum(w for _, w in lean) / 2
+    for a, w in lean:
+        half -= w
+        if half <= 0:
+            return a if abs(a) <= 45 else 0.0
+    return 0.0
+
+
 # --- result ------------------------------------------------------------------------------------------
 
 # A line is dropped as junk (an ornament or speck read as text) when it reads as nothing, or when it
@@ -545,6 +571,137 @@ def undouble(reader, gray: np.ndarray, lines: list[dict], modality: str = "print
     return [dict(x, id=k, order=k) for k, x in enumerate(sorted(out, key=lambda x: x["order"]))]
 
 
+def pieces(gray: np.ndarray, quad) -> list[np.ndarray]:
+    """The words of a row that was found as one box over a dotted or drawn rule: the boxes of its parts, without the
+    rule, left to right; [] when it is one piece of text anyway."""
+    q = np.asarray(quad, np.float32).reshape(-1, 2)
+    if len(q) != 4:
+        return []
+    w, h = int(round(np.linalg.norm(q[1] - q[0]))), int(round(np.linalg.norm(q[3] - q[0])))
+    if h < 8 or w < 3 * h:
+        return []
+    k = 48 / h
+    W, H = int(w * k), 48
+    M = cv2.getPerspectiveTransform(q, np.array([[0, 0], [W, 0], [W, H], [0, H]], np.float32))
+    g = cv2.warpPerspective(gray, M, (W, H), flags=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    paper = cv2.GaussianBlur(cv2.morphologyEx(g, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8)), (0, 0), 8).astype(np.float32)
+    dark = np.clip(paper - g, 0, None)
+    ink = (dark > max(12.0, 0.35 * float(np.percentile(dark, 98)))).astype(np.uint8)
+    n, lab, st, mid = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    small = [i for i in range(1, n) if st[i, 3] <= 9 and st[i, 2] <= 12 or st[i, 3] <= 7 and st[i, 2] > 30]
+    rule = set()
+    if small:                                                 # many small dots on one (sloping) line, or a flat stroke
+        pts = np.array([mid[i] for i in small])
+        best: np.ndarray | None = None
+        for slope in np.linspace(-0.05, 0.05, 11):
+            y = pts[:, 1] - slope * pts[:, 0]
+            for c in np.unique(np.round(y / 2) * 2):
+                on = np.abs(y - c) <= 3.0
+                if best is None or on.sum() > best.sum():
+                    best = on
+        wide = sum(st[i, 2] for i, o in zip(small, best) if o)
+        if best.sum() >= 8 or wide > 0.3 * W:
+            rule = {i for i, o in zip(small, best) if o}
+    keep = np.isin(lab, [i for i in range(1, n) if i not in rule and st[i, 4] >= 6]).astype(np.uint8)
+    cols = np.flatnonzero(keep.any(0))
+    if not len(cols):
+        return []
+    cut = np.flatnonzero(np.diff(cols) > 15)                  # a third of the box height without ink
+    spans = list(zip(cols[np.r_[0, cut + 1]], cols[np.r_[cut, len(cols) - 1]]))
+    back, out = np.linalg.inv(M), []
+    for a, b in spans:
+        rows = np.flatnonzero(keep[:, a:b + 1].any(1))
+        y0, y1 = int(rows[0]), int(rows[-1]) + 1
+        if y1 - y0 < 10 and b - a < 10:
+            continue
+        box = np.array([[[a - 2, y0 - 2], [b + 3, y0 - 2], [b + 3, y1 + 2], [a - 2, y1 + 2]]], np.float32)
+        out.append(cv2.perspectiveTransform(box, back)[0])
+    return out if len(out) > 1 or rule and out else []
+
+
+def unstick(reader, gray: np.ndarray, lines: list[dict], modality: str = "print") -> list[dict]:
+    """Rows nothing could be read from ("1  1,500  0%  1,500" over a dotted rule, in one box) are read again in parts
+    (pieces); the parts replace the row when they are mostly numbers, and read well."""
+    from .infer import to_height, unsure_spans
+    jobs = []
+    for x in lines:
+        if x["confidence"] is not None and x["confidence"] < 0.05:
+            ps = [(q, c) for q in pieces(gray, x["polygon"]) if (c := straighten(gray, q)) is not None]
+            jobs += [(x["id"], q, to_height(c)) for q, c in ps]
+    res = reader.read_scored([c for *_, c in jobs], modality) if jobs else []
+    parts: dict[int, list[dict]] = {}
+    sure = [(x["id"], _box(x)) for x in lines if x["confidence"] is None or x["confidence"] >= 0.3]
+    for (i, q, _), r in zip(jobs, res):
+        b = _box({"polygon": q})
+        if any(c[0] < (b[0] + b[2]) / 2 < c[2] and c[1] < (b[1] + b[3]) / 2 < c[3] for _, c in sure):
+            continue                                          # the end of a text that was read well on its own
+        if r["text"].strip() and r["confidence"] >= 0.2:
+            parts.setdefault(i, []).append({"polygon": np.round(q, 1).tolist(), "text": r["text"], "confidence": r["confidence"],
+                                            "unsure": unsure_spans(r.get("clusters") or [])})
+    out = []
+    for x in sorted(lines, key=lambda x: x["order"]):
+        ps = parts.get(x["id"]) or []
+        numbers = sum(bool(re.fullmatch(r"[\d០-៩\s.,%$៛x×-]+", p["text"])) for p in ps)
+        long = lambda t: sum(c.isalnum() for c in t)                            # noqa: E731
+        good = ps and np.mean([p["confidence"] for p in ps]) > 0.5 and 2 * numbers > len(ps) and long("".join(p["text"] for p in ps)) >= long(x["text"])
+        out += ps if good else [x]                            # running text is left alone: in parts it only gets worse
+    return [dict(x, id=k, order=k) for k, x in enumerate(out)]
+
+
+HALF = re.compile(r"([^\d]{0,4}\d{1,3}\s*[.,])|([.,]?\s*\d{2,3})")       # "15,", "000", ", 000"
+WHOLE_PRICE = re.compile(r"[^\d]{0,5}\d{1,3}(?:\s?[.,]\s?\d{3})+(?:[.,]\d{2})?[^\d]{0,2}")
+
+
+def whole_prices(reader, gray: np.ndarray, lines: list[dict], modality: str = "print") -> list[dict]:
+    """"15, 000" in wide printer letters is often found as "15," and "000", or only one of them. Each half is read
+    again with its neighbour, or with the place where the other half should be, and the longer reading stays only when
+    it is a whole price that ends (or begins) with the half."""
+    from .extract import arabic
+    from .infer import to_height, unsure_spans
+    flat = {x["id"]: _box(x) for x in lines}
+    jobs = []
+    for x in lines:
+        m = HALF.fullmatch(arabic(x["text"]).replace("o", "0").replace("O", "0").strip())
+        q = np.asarray(x["polygon"], np.float32)
+        if not m or len(q) != 4:
+            continue
+        b, right = flat[x["id"]], bool(m[1])
+        h, u = b[3] - b[1], (q[1] - q[0]) / max(1.0, float(np.linalg.norm(q[1] - q[0])))
+        near = None
+        for y in lines:
+            c = flat[y["id"]]
+            gap = c[0] - b[2] if right else b[0] - c[2]
+            if y is not x and -0.3 * h < gap < 3.0 * h and abs((c[1] + c[3]) - (b[1] + b[3])) < 0.9 * h and (near is None or gap < near[0]):
+                near = (gap, y)
+        reach, other = 2.7 * h, None
+        if near is not None:
+            c = flat[near[1]["id"]]
+            if near[0] < 1.3 * h and re.fullmatch(r"[^\W\d_]{0,3}[\s\d.,$៛]{1,7}", arabic(near[1]["text"]).strip()):
+                other, reach = near[1], near[0] + c[2] - c[0]
+            else:
+                reach = min(reach, near[0] - 0.15 * h)
+        if reach < 0.8 * h:
+            continue
+        r = np.array([q[0], q[1] + u * reach, q[2] + u * reach, q[3]] if right else [q[0] - u * reach, q[1], q[2], q[3] - u * reach], np.float32)
+        crop = straighten(gray, r)
+        if crop is not None:
+            jobs.append((x, other, r, to_height(crop), m, right))
+    if not jobs:
+        return lines
+    new, gone = {}, set()
+    for (x, other, q, _, m, right), r in zip(jobs, reader.read_scored([j[3] for j in jobs], modality)):
+        t, half = arabic(r["text"]).strip(), re.sub(r"\D", "", m[0])
+        d = re.sub(r"\D", "", t)
+        if r["confidence"] < 0.5 or not WHOLE_PRICE.fullmatch(t) or not (d.startswith(half) if right else d.endswith(half)) or x["id"] in gone:
+            continue
+        new[x["id"]] = dict(x, polygon=np.round(q, 1).tolist(), text=r["text"], confidence=r["confidence"], unsure=unsure_spans(r.get("clusters") or []))
+        if other is not None:
+            gone.add(other["id"])
+            new.pop(other["id"], None)
+    out = [new.get(x["id"], x) for x in lines if x["id"] not in gone]
+    return [dict(x, id=k, order=k) for k, x in enumerate(sorted(out, key=lambda x: x["order"]))]
+
+
 def silent(lines: list[dict], regions: list[dict]) -> list[np.ndarray]:
     """Boxes of text regions in which no text line was found (a big "63" on a receipt)."""
     boxes = [_box(x) for x in lines] + [r["box"] for r in regions if r["label"] in ("picture", "figure", "table")]
@@ -585,7 +742,8 @@ class Page:
     page_number: int | None = None                     # PDF pages, from 1
     legacy_font_suspect: bool = False
     text_layer: str = ""                               # PDF pages: "used", "partly", "broken" or "" (no text layer)
-    # layout=True: {id, label, score, box, order, lines, background}, tables with `cells` and, for ink nothing
+    # layout=True: {id, label, score, box, order, lines, background}, tables with `cells`, `rules` (which lines are drawn,
+    # when it has no full grid: {"columns", "under": {row: "line" | "dots"}}) and, for ink nothing
     # could be read from, `unread` (boxes), captions with
     # `caption_of`, saved pictures and figures with `image`, formulas with `latex` and `latex_confidence`
     regions: list[dict] = field(default_factory=list)
@@ -605,11 +763,11 @@ class Page:
     def to_json(self, indent: int | None = 1) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
 
-    def to_fields(self, doc_type: str | None = None) -> dict:
+    def to_fields(self, doc_type: str | None = None, schema: dict | None = None) -> dict:
         """The facts of the page as named fields, for receipts, invoices, letters, forms and certificates
-        (preview; nary.extract). Needs layout=True."""
-        from .extract import extract
-        return extract(self, doc_type)
+        (preview; nary.extract). Needs layout=True. schema: your own list of fields instead (nary.extract.custom)."""
+        from .extract import custom, extract
+        return custom(self, schema) if schema is not None else extract(self, doc_type)
 
     def to_text(self) -> str:
         return "\n".join(x["text"] for x in self.ordered() if x["text"])
@@ -787,6 +945,21 @@ class PageReader:
             self._photo_detector = self._make(path) if path is not None else self.detector
         return self._photo_detector
 
+    def level(self, image, modality: str = "print"):
+        """A photo taken askew, turned straight: (image, degrees it was turned; 0.0 when it was left alone). Lines on a
+        page more than some 4 degrees askew are often found in pieces or missed. Read the returned image, and use the
+        boxes with it: page = reader.read(reader.level("receipt.jpg")[0]). The command line does this by itself."""
+        from PIL import Image, ImageOps
+        if isinstance(image, (str, Path)):
+            image = Image.open(image)
+        im = ImageOps.exif_transpose(image) if isinstance(image, Image.Image) else Image.fromarray(image)
+        a = tilt([q for q, _ in self.detector_for(modality)(to_gray(im))])
+        if abs(a) < LEVEL_FROM:
+            return im, 0.0
+        im = im.convert("RGB")
+        ground = tuple(int(v) for v in np.median(np.asarray(im).reshape(-1, 3), axis=0))
+        return im.rotate(a, expand=True, resample=Image.BICUBIC, fillcolor=ground), round(a, 1)
+
     def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None,
              red: str | None = None, layout: bool | None = None, images: str | Path | None = None,
              name: str = "") -> Page:
@@ -815,13 +988,14 @@ class PageReader:
         lines = [{"id": k, "polygon": np.round(ln["polygon"] + [ox, oy], 1).tolist(), "text": ln["text"],
                   "confidence": ln["confidence"], "unsure": ln.get("unsure", []), "order": k}
                  for k, ln in enumerate(found)]
-        lines = undouble(self.reader, full, lines, modality)
+        lines = unstick(self.reader, full, undouble(self.reader, full, lines, modality), modality)
+        lines = whole_prices(self.reader, full, lines, modality)
         regions = []
         if layout is not None:
             from . import forms
-            from .structure import (BACKGROUND_CHARS, IMAGES, attach, clean, grow_tables, link_captions, main_ids,
+            from .structure import (BACKGROUND_CHARS, IMAGES, attach, clean, fit_tables, grow_tables, slip_cells, link_captions, main_ids,
                                     mark_lists, part_footer)
-            from .tables import RULE, cells, cuts, gaps, loose as cut_texts, missed, short, snap, unread
+            from .tables import RULE, cells, cuts, drawn, gaps, has_grid, loose as cut_texts, missed, short, snap, unread
             found_regions = [dict(r, box=[r["box"][0] + ox, r["box"][1] + oy, r["box"][2] + ox, r["box"][3] + oy])
                              for r in layout(lgray)]
             found_regions = part_footer(lines, snap(grow_tables(lines, clean(found_regions)), full))
@@ -856,6 +1030,7 @@ class PageReader:
             again = {i: q for r in regions if r["label"] == "table" for i, q in cut_texts([lines[i] for i in r["lines"]], r["box"], full).items()}
             if again:                                # texts whose box cuts them
                 lines = read_again(self.reader, full, lines, again, modality)
+            fit_tables(lines, regions, lambda r: has_grid([lines[i] for i in r["lines"]], r["box"], full))
             mark_lists(lines, regions)
             main = main_ids(lines, regions)          # a lone box on the desk or keyboard around a photo
             text = [x for x in lines if x["region"] is not None and regions[x["region"]]["label"] not in IMAGES]
@@ -870,7 +1045,12 @@ class PageReader:
             for r in regions:
                 r["background"] = r["id"] not in main or r["id"] in off
                 if r["label"] == "table":
-                    r["cells"] = cells([lines[i] for i in r["lines"]], r["box"], full)
+                    slip = r.pop("slip", None)
+                    r["cells"] = slip_cells([lines[i] for i in r["lines"]], **slip) if slip else cells([lines[i] for i in r["lines"]], r["box"], full)
+                    if slip or not has_grid([lines[i] for i in r["lines"]], r["box"], full):
+                        rules = drawn(r["cells"], lines, r["box"], full, slip["lean"] if slip else 0.0)
+                        if rules is not None:
+                            r["rules"] = rules               # the lines the paper really has
                     used = {i for c in r["cells"] for i in c["lines"]}
                     for i in r["lines"]:             # text beside the grid is no part of the table
                         if i not in used and lines[i]["text"].strip() and not RULE.match(lines[i]["text"]):

@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.5.0b1 (January 2027): receipts without a drawn table, your own fields, results you can edit
+
+No new model files. v0.4 (phone photos, damage, handwriting) is skipped for now: the text reader was not retrained, so
+bad photos are still read badly.
+
+- Goods of a receipt are found by where the text stands on the paper, not only in a drawn table. Real receipts seldom
+  have one: v0.3.0b7 found next to none of their goods.
+- Rows of numbers over a dotted rule ("1  1,500  0%  1,500 ......"), which were found as one box and not read at all, are
+  read in parts (`page.unstick`). Prices found in two halves ("15," and "000") are read again as a whole
+  (`page.whole_prices`). On 180 drawn and damaged pages the two steps change nothing.
+- **Photos taken askew are turned straight before reading** (`PageReader.level`, from 4 degrees; `--no-level` switches it off). On 11
+  bills tilted by 9 degrees: 73.8% of the fields without, 90.0% with. None of 131 flat pages is turned.
+- Tried on 19 phone photos of real Khmer receipts, bills and forms: 74.1% of the fields at first look, the total right on 9 of
+  17. What failed is mended: the sum to be paid beats an earlier "total" (ទឹកប្រាក់ត្រូវទូទាត់, Total VAT included), electricity
+  bills give the units used and their price, a value printed a little lower than its name is found, names of goods go on
+  in the next line, price - discount - total columns, prices read without their point ("$2 90"), the riel under a total in
+  dollars, and a quantity that price and amount contradict (`"by": "sums"`); "Balance due", "Total Qty" (no sum), amounts that stand a line
+  lower than their names on curved paper, a riel sign read as a letter, dates such as 16Dec26. See docs/FIELDS.md for the honest scores.
+- No longer given: a shop called "Commercial invoice", an invoice number without a digit, an e-mail without an @.
+- An amount whose name could not be read gets one only when the sums prove it (goods = subtotal, subtotal + tax = total,
+  cash - change = total); it then has `"by": "sums"`.
+- Your own fields, for any kind of document: `page.to_fields(schema=...)`, `--schema my_fields.json` (docs/FIELDS.md).
+- `total_usd` beside a total in riel; water and electricity bills (units such as M3, prices with spaces in them);
+  more Khmer names (សរុបចុងក្រោយ, ចុះថ្លៃ, តំលៃ, បំណុលសរុប); addresses over two lines.
+- A receipt's table that starts too high (customer, date) and stops among the totals is fitted to its heading row
+  (`structure.fit_tables`, `slip_cells`). Tables get `rules`: which lines the paper really has (`tables.drawn`).
+- Space: a table without a drawn grid is shown with only the lines that are on the paper, and rows of a photo that stand too
+  close for type are moved apart, so texts no longer lie over each other.
+- Space: everything Nary read is shown as text that can be changed with a click, the doubtful parts in yellow. Before, the least
+  sure lines were shown as pictures. The values in the Data tab can be changed too, and the downloads use the changes.
+
 ## v0.3.0b7 (January 2027): better layout, formulas as LaTeX, fields as JSON
 
 New model files: `layout/` (replaced) and `formula/` (new). The reader and the line detector are the same as before.

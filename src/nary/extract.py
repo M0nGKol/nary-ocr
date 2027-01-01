@@ -25,26 +25,27 @@ from .structure import blocks as blocks_of
 from .structure import line_box
 
 SCHEMA = "nary-fields-0.1"
-MONEY = ("subtotal", "discount", "tax", "total", "total_khr", "received", "change", "unit_price", "amount")
+MONEY = ("subtotal", "discount", "tax", "total", "total_khr", "total_usd", "received", "change", "unit_price", "amount")
 DATES = ("date", "due_date", "date_of_birth", "submit_date", "issue_date")
 LISTS = ("references", "copies_to")
+WHOLE = ("KHR", "whole")       # money without cents
 
 _shop = {
-    "receipt_no": ["លេខបង្កាន់ដៃ", "លេខវិក្កយបត្រ", "វិក្កយបត្រលេខ", "បង្កាន់ដៃលេខ", "receipt no", "receipt number", "invoice no", "bill no", "no", "លេខ"],
-    "date": ["កាលបរិច្ឆេទ", "ថ្ងៃខែឆ្នាំ", "ថ្ងៃខែ", "date", "ថ្ងៃទី", "date time"],
+    "receipt_no": ["លេខបង្កាន់ដៃ", "វិក័យបត្រ", "វិក្ក័យប័ត្រ", "លេខវិក័យបត្រ", "លេខវិក្កយបត្រ", "វិក្កយបត្រលេខ", "វិក្កយបត្រ", "invoice number", "invoice", "បង្កាន់ដៃលេខ", "receipt no", "receipt number", "ref", "ref #", "ref no", "bill id", "invoice no", "bill no", "no", "លេខ"],
+    "date": ["កាលបរិច្ឆេទ", "ថ្ងៃខែឆ្នាំ", "ថ្ងៃខែ", "date", "ថ្ងៃទី", "date time", "ថ្ងៃវិក្កយបត្រ", "ថ្ងៃវិក័យបត្រ"],
     "time": ["ម៉ោង", "time"],
     "subtotal": ["សរុបរង", "សរុបដើម", "subtotal", "sub total"],
-    "discount": ["បញ្ចុះតម្លៃ", "discount"],
+    "discount": ["បញ្ចុះតម្លៃ", "ចុះថ្លៃ", "បញ្ចុះថ្លៃ", "discount", "disc"],
     "tax": ["អាករលើតម្លៃបន្ថែម", "អាករ", "អតប", "vat", "tax", "ពន្ធ"],
-    "total": ["សរុបរួម", "ប្រាក់ត្រូវបង់", "សរុប", "សរុបទាំងអស់", "total", "grand total", "amount due", "total amount", "ទឹកប្រាក់ត្រូវទូទាត់", "ទឹកប្រាក់សរុប"],
-    "total_khr": ["សរុប រៀល", "សរុបជារៀល", "total khr", "total riel", "សរុប ៛"],
+    "total": ["សរុបរួម", "សរុបរួមពន្ធអាករ", "total vat included", "total including vat", "សរុបចុងក្រោយ", "ទឹកប្រាក់សរុបចុងក្រោយ", "ប្រាក់ត្រូវបង់", "ប្រាក់ត្រូវបង់លើកនេះ", "ទឹកប្រាក់ត្រូវបង់", "ទឹកប្រាក់ត្រូវបង់សរុប", "បំណុលសរុប", "សរុប", "សរុបទាំងអស់", "total", "grand total", "amount due", "total amount", "balance due", "ទឹកប្រាក់ត្រូវទូទាត់", "ទឹកប្រាក់សរុប"],
+    "total_khr": ["សរុប រៀល", "grand riel", "សរុបរៀល", "សរុបជារៀល", "total khr", "total riel", "សរុប ៛"],
 }
 NAMES = {
     "receipt": {**_shop, "shop_phone": ["ទូរស័ព្ទ", "ទូរស័ព្ទលេខ", "លេខទូរស័ព្ទ", "tel", "phone", "hp", "telephone"],
                 "shop_address": ["អាសយដ្ឋាន", "address"],
-                "cashier": ["អ្នកគិតលុយ", "បេឡាករ", "អ្នកលក់", "cashier", "seller", "served by", "បុគ្គលិក"],
+                "cashier": ["អ្នកគិតលុយ", "បេឡាករ", "អ្នកគិតប្រាក់", "អ្នកលក់", "cashier", "seller", "served by", "opr", "operator", "បុគ្គលិក"],
                 "payment_method": ["ប្រភេទទូទាត់", "ទូទាត់តាម", "paid by", "payment method", "payment", "ការទូទាត់", "បង់តាម"],
-                "received": ["ប្រាក់ទទួល", "received", "cash received", "tendered"],
+                "received": ["ប្រាក់ទទួល", "ប្រាក់ទទួលដុល្លារ", "received", "cash received", "amount received", "tendered", "cash", "សាច់ប្រាក់"],
                 "change": ["ប្រាក់អាប់", "change", "លុយអាប់"]},
     "invoice": {**{k: v for k, v in _shop.items() if k != "receipt_no"}, "invoice_no": _shop["receipt_no"] + ["invoice", "លេខ invoice"],
                 "seller_phone": ["ទូរស័ព្ទ", "ទូរស័ព្ទលេខ", "លេខទូរស័ព្ទ", "tel", "phone", "hp", "telephone"],
@@ -52,7 +53,7 @@ NAMES = {
                 "seller_tax_id": ["លេខអត្តសញ្ញាណកម្ម អតប", "vattin", "vatin", "vat tin", "tin", "លេខអត្តសញ្ញាណកម្មសារពើពន្ធ", "tax id"],
                 "buyer_name": ["អតិថិជន", "អ្នកទិញ", "ជូនចំពោះ", "ឈ្មោះអតិថិជន", "customer", "billed to", "bill to", "to", "buyer", "customer name", "sold to"],
                 "date": ["កាលបរិច្ឆេទ", "ថ្ងៃចេញវិក្កយបត្រ", "ថ្ងៃខែឆ្នាំ", "ថ្ងៃខែ", "invoice date", "date", "date of issue", "ថ្ងៃធ្វើវិក្កយបត្រ"],
-                "due_date": ["ថ្ងៃត្រូវបង់ប្រាក់", "ថ្ងៃផុតកំណត់", "due date", "payment due", "pay before", "ថ្ងៃផុតកំណត់បង់ប្រាក់"],
+                "due_date": ["ថ្ងៃត្រូវបង់ប្រាក់", "ថ្ងៃផុតកំណត់", "due date", "payment due", "pay before", "ថ្ងៃផុតកំណត់បង់ប្រាក់", "មេត្តាបង់ប្រាក់មុនថ្ងៃ", "បង់ប្រាក់មុនថ្ងៃ"],
                 "payment_terms": ["លក្ខខណ្ឌទូទាត់", "terms", "payment terms", "ការទូទាត់", "លក្ខខណ្ឌបង់ប្រាក់"]},
     "official_letter": {"ref_no": ["លេខ", "ref no", "ref", "our ref", "reference no"],
                         "recipient": ["ជូន", "ជូនចំពោះ", "to", "attention", "សូមគោរពជូន", "គោរពជូន", "dear"],
@@ -83,13 +84,15 @@ NAMES = {
                     "result": ["លទ្ធផល", "និទ្ទេស", "result", "with the result", "grade", "ចំណាត់ថ្នាក់"],
                     "issue_date": ["ថ្ងៃចេញ", "issued on", "date of issue", "date"]},
 }
+PAYABLE = ("ទឹកប្រាក់ត្រូវទូទាត់", "ប្រាក់ត្រូវទូទាត់", "ទឹកប្រាក់ត្រូវបង់", "ទឹកប្រាក់ត្រូវបង់សរុប", "ប្រាក់ត្រូវបង់", "amount due", "amount to pay",
+                            "total amount due", "total due", "សរុបរួមពន្ធអាករ", "total vat included", "total including vat")      # what is paid in the end
 NAMES["receipt"]["total_khr"] = NAMES["invoice"]["total_khr"] = _shop["total_khr"]
 COLUMNS = {
     "no": ["ល.រ", "no", "លរ", "#", "n"],
     "name": ["មុខទំនិញ", "បរិយាយ", "description", "item", "ទំនិញ", "ឈ្មោះទំនិញ", "product", "particulars", "សេវាកម្ម"],
     "qty": ["បរិមាណ", "ចំនួន", "qty", "quantity"],
     "unit": ["ឯកតា", "unit", "uom"],
-    "unit_price": ["ថ្លៃឯកតា", "តម្លៃរាយ", "តម្លៃឯកតា", "តម្លៃ", "unit price", "price", "rate"],
+    "unit_price": ["ថ្លៃឯកតា", "តម្លៃរាយ", "តម្លៃឯកតា", "តម្លៃ", "តំលៃ", "តំលៃឯកតា", "unit price", "price", "rate"],
     "amount": ["ចំនួនទឹកប្រាក់", "ថ្លៃទំនិញ", "សរុប", "ទឹកប្រាក់", "amount", "total"],
 }
 KINDS = {       # words that say what a page is: (in the title, anywhere)
@@ -105,13 +108,14 @@ KINDS = {       # words that say what a page is: (in the title, anywhere)
 MONTHS = [("មករា", "january", "jan"), ("កុម្ភៈ", "february", "feb"), ("មីនា", "march", "mar"), ("មេសា", "april", "apr"), ("ឧសភា", "may", "may"),
           ("មិថុនា", "june", "jun"), ("កក្កដា", "july", "jul"), ("សីហា", "august", "aug"), ("កញ្ញា", "september", "sep"), ("តុលា", "october", "oct"),
           ("វិច្ឆិកា", "november", "nov"), ("ធ្នូ", "december", "dec")]
+PAPERS = ("វិក្កយបត្រ", "បង្កាន់ដៃ", "invoice", "receipt", "commercial invoice", "tax invoice", "វិក្កយបត្រអាករ", "cash receipt", "official receipt", "bill")      # no shop's name
 KINGDOM = re.compile("ព្រះរាជាណាចក្រ|ជាតិ\\s*សាសនា|kingdom\\s+of\\s+cambodia|nation\\s+religion", re.I)
 PLACE = re.compile("ផ្ទះលេខ|ផ្លូវ|សង្កាត់|ខណ្ឌ|ភូមិ|ឃុំ|ស្រុក|ក្រុង|រាជធានី|ខេត្ត|មហាវិថី|\\bstreet\\b|\\bst\\.|sangkat|\\bkhan\\b|village|commune|district|province|\\bcity\\b|phnom\\s*penh", re.I)
 LUNAR = re.compile("(?:កើត|រោច).*ខែ|ព\\.?\\s*ស|ពុទ្ធសករាជ")
 CLOSING = re.compile("regards|sincerely|faithfully|yours|thank|អរគុណ|សូមទទួល|គោរពរាប់អាន", re.I)
 SEP = "[:\uff1a\u17d6]"                                      # : and ៖
 DIGITS = str.maketrans("០១២៣៤៥៦៧៨៩", "0123456789")
-PHONE = re.compile(r"\+?\(?\+?\d[\d\s().\-/]{6,}\d")
+PHONE = re.compile(r"(?<![A-Za-z\d-])\+?\(?\+?\d[\d\s().\-]{6,}\d")
 WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 
 
@@ -138,11 +142,11 @@ def amount(text: str, cur: str | None = None) -> float | int | None:
     if len(last) == 1 and len(parts[-2]) == 3 and re.search(r" \d$", m.group(0)):       # "104,240 5": the sign, read as a digit
         return int("".join(parts[:-1]))
     dot = re.search(r"[., ]+(?=\d+$)", m.group(0)).group(0).strip() or " "
-    if len(last) == 3 and (cur != "USD" or dot != "." or len(parts) > 2) and (cur == "KHR" or dot != "." or len(parts) > 2):
+    if len(last) == 3 and (cur != "USD" or dot != "." or len(parts) > 2) and (cur in WHOLE or dot != "." or len(parts) > 2):
         return int("".join(parts))
-    if cur == "KHR" and len(last) > 2:
+    if cur in WHOLE and len(last) > 2:
         return int("".join(parts))
-    if len(last) == 5 and cur != "KHR":
+    if len(last) == 5 and cur not in WHOLE:
         return float("".join(parts)[:-2] + "." + last[3:])
     v = float("".join(parts[:-1]) + "." + last)
     return int(v) if v == int(v) else v
@@ -189,6 +193,11 @@ def find_date(text: str) -> tuple[str, int, int] | None:
             v = _ymd(int(g["y"]), k, int(g["d"])) if k else None
             if v:
                 return v, m.start(), m.end()
+    for m in re.finditer(r"(?<![\d:])(\d{1,2})[\s\-]?([A-Za-z]{3})[\s\-]?(\d{2})(?!\d)", s):
+        k = next((i + 1 for i, n in enumerate(MONTHS) if m[2].lower() == n[2]), None)
+        v = _ymd(int(m[3]), k, int(m[1])) if k else None
+        if v:
+            return v, m.start(), m.end()
     for m in re.finditer(r"(?<!\d)(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?!\d)", s):
         v = _ymd(int(m[1]), int(m[2]), int(m[3]))
         if v:
@@ -210,9 +219,11 @@ def find_time(text: str) -> tuple[str, int, int] | None:
 
 
 def phone(text: str) -> str | None:
-    m = PHONE.search(arabic(text))
-    d = re.sub(r"\D", "", m.group(0)) if m else ""
-    return d if 8 <= len(d) <= 13 and re.match("0|855|18", d) else None
+    for m in PHONE.finditer(arabic(text)):                    # the first that is whole: "012 345 6/098765432"
+        d = re.sub(r"\D", "", m.group(0))
+        if 8 <= len(d) <= 13 and re.match("0|855|18", d):
+            return d
+    return None
 
 
 def value_of(name: str, text: str, cur: str | None = None):
@@ -240,6 +251,12 @@ def value_of(name: str, text: str, cur: str | None = None):
             return on[0] if len(on) == 1 else next(k for k in opts if k not in off) if len(off) == 1 and not on else None
         return "female" if re.search("ស្រី|នារី|female|^f$", s) else "male" if re.search("ប្រុស|បុរស|male|^m$", s) else None
     text = text.strip(" :៖-–")
+    if name in ("receipt_no", "invoice_no") and not re.search(r"\d", arabic(text)):
+        return None
+    if name == "email" and "@" not in text:
+        return None
+    if name == "name_km" and _key(text) in ("ស្រី", "ប្រុស", "male", "female"):       # the box beside the name
+        return None
     return text if any(c.isalnum() for c in text) else None
 
 
@@ -247,7 +264,7 @@ def value_of(name: str, text: str, cur: str | None = None):
 
 def _key(s: str) -> str:
     """A field name for comparing: lower case letters only, without spaces, digits and signs."""
-    return re.sub(r"[^a-z\u1780-\u17d3៛#]", "", WIDTH.sub("", s).lower())
+    return re.sub(r"[^a-z\u1780-\u17d3៛#]|\u17c8\s*$", "", WIDTH.sub("", s).strip(" :៖").lower())      # a final ៈ stands for a colon
 
 
 _KEYS = {t: {f: [_key(n) for n in ns] for f, ns in d.items()} for t, d in NAMES.items()}
@@ -263,6 +280,8 @@ def _parts(key: str) -> list[str]:
 def match(key: str, names: dict[str, list[str]], least: float = 0.8) -> tuple[str, float] | None:
     """The field a printed name stands for: the same letters, or nearly (one or two misread)."""
     best = None
+    if re.search("qty|quantity|ចំនួនទំនិញ|ចំនួនមុខ", key.lower()) and re.search("total|សរុប", key.lower()):       # how many pieces, no sum
+        return None
     for p in _parts(key):
         for f, ns in names.items():
             for n in ns:
@@ -279,10 +298,10 @@ def match(key: str, names: dict[str, list[str]], least: float = 0.8) -> tuple[st
     return best
 
 
-def _splitter(doc_type: str) -> re.Pattern:
-    """Finds "name:" inside a text line, for every name of this kind of document."""
-    ns = sorted({n for d in NAMES[doc_type].values() for n in d if len(n) > 1}, key=len, reverse=True)
-    return re.compile(r"(?:(?<=\s)|^)((?:" + "|".join(re.escape(n).replace("\\ ", r"\s*") for n in ns) + r")(?:\s*[(/][^:៖]{0,30})?)\s*" + SEP, re.I)
+def _splitter(names: list[str]) -> re.Pattern:
+    """Finds "name:" inside a text line, for these names. Some receipts print ៈ for the colon."""
+    ns = sorted({n for n in names if len(n) > 1}, key=len, reverse=True)
+    return re.compile(r"(?:(?<=\s)|^)((?:" + "|".join(re.escape(n).replace("\\ ", r"\s*") for n in ns) + r")(?:\s*[(/][^:៖]{0,30})?)\s*(?:" + SEP + "|\u17c8(?=\\s))", re.I)
 
 
 # --- the page ----------------------------------------------------------------------------------------------------
@@ -301,6 +320,10 @@ class _Doc:
         self.text = "\n".join(b["text"] for b in self.blocks)
         c = [currency(x["text"])[0] for x in self.lines.values() if currency(x["text"]) and amount_like(x["text"])]
         self.cur = max(c, key=c.count) if c else None
+        if self.cur is None:                                  # no sign on the page: prices like 23.000 are thousands
+            t = [arabic(x["text"]) for x in self.lines.values() if amount_like(x["text"])]
+            if sum(bool(re.search(r"\d[., ]{1,2}\d{3}\s*$", x)) for x in t) > sum(bool(re.search(r"[.,]\s?\d{2}\s*$", x)) for x in t):
+                self.cur = "whole"
 
     def kind(self) -> tuple[str, float]:
         title = " ".join(b["text"] for b in self.blocks if b["kind"] in ("title", "heading")).lower()
@@ -311,12 +334,14 @@ class _Doc:
             score[t] = 4.0 * any(w in first for w in head) + 1.5 * any(w in title for w in head) + sum(w in low for w in body)
         if max(score["receipt"], score["invoice"]) >= 2.5 or any(b["kind"] == "table" for b in self.blocks) or re.search("សរុប|\\btotal\\b", low):
             # both have goods and a total; only an invoice names its buyer, a due date or a tax number, and is a full page
-            names = [match(f["key"], _KEYS["invoice"], 0.85) for f in self.facts("invoice")]
-            n = len({m[0] for m in names if m} & {"buyer_name", "due_date", "seller_tax_id", "payment_terms"})
+            nobody = lambda t: any(SequenceMatcher(None, _key(t), w).ratio() > 0.8 for w in ("generalcustomer", "walkin", "walkincustomer", "cashcustomer", "អតិថិជនទូទៅ"))      # noqa: E731
+            names = [match(f["key"], _KEYS["invoice"], 0.85) for f in self.facts("invoice") if not nobody(f["value"])]
+            n = len({m[0] for m in names if m} & {"buyer_name", "due_date", "payment_terms"}) + 0.5 * any(m and m[0] == "seller_tax_id" for m in names)
             m = len({m[0] for m in (match(f["key"], _KEYS["receipt"], 0.85) for f in self.facts("receipt")) if m} & {"cashier", "payment_method", "received", "change", "total_khr", "time"})
             goods = len({m[0] for m in names if m} & {"subtotal", "total", "tax", "discount", "invoice_no", "total_khr"})
             both = max(score["receipt"], score["invoice"]) + goods
-            tie = 2.0 * n - 2.0 * m + (1.5 if self.size[0] > 0.62 * self.size[1] else -1.5) + 3.0 * (("receipt" in low or "បង្កាន់ដៃ" in low) * -1)
+            m += 1.5 * bool(re.search("បេឡាក|អ្នកគិតលុយ|cashier|walk.?in|wi-?fi|waiting\\s*n|លេខរង|general\\s+customer|អតិថិជនទូទៅ|លេខតុ|\\btable\\s*(?:no)?\\s*[:/]|to\\s*go", low))
+            tie = 2.0 * n - 2.0 * m + (1.5 if self.size[0] > 0.62 * self.size[1] else -1.5) + 3.0 * (("receipt" in low or "បង្កាន់ដៃ" in low) * -1) - 2.0 * ("receipt" in title or "បង្កាន់ដៃ" in title)
             score["invoice" if tie > 0 else "receipt"], score["receipt" if tie > 0 else "invoice"] = both + 1 * bool(n or m), both - min(3.0, abs(tie))
         for t in score:
             if t not in ("receipt", "invoice"):
@@ -327,10 +352,11 @@ class _Doc:
         rest = max(v for k, v in score.items() if k != t)
         return (t, round(min(1.0, 0.5 + (score[t] - rest) / 8), 2)) if score[t] >= 2.5 else ("other", 0.0)
 
-    def facts(self, doc_type: str) -> list[dict]:
+    def facts(self, doc_type: str, names: list[str] | None = None) -> list[dict]:
         """{key, value, lines, key_lines, confidence, block, at}: fields, "name: value" in running text, table rows
         with one name and one value."""
-        cut = _splitter(doc_type) if doc_type in NAMES else None
+        names = names or [n for d in NAMES.get(doc_type, {}).values() for n in d]
+        cut = _splitter(names) if names else None
         out: list[dict] = []
 
         def add(key, value, lines, k, key_lines=()):
@@ -384,7 +410,8 @@ class _Doc:
                 for x in b["lines"]:
                     if split(x["text"], [x["id"]], k):
                         last = out[-1] if out else None
-                    elif last is not None and last["block"] == k and not find_date(x["text"]):  # the value goes on in the next line
+                    elif last is not None and last["block"] == k and not find_date(x["text"]) and not (
+                            re.search(r"\d{4,}$", arabic(last["value"])) or len(PLACE.findall(x["text"])) >= 2 and not PLACE.search(last["value"])):  # the value goes on in the next line
                         last["value"] = (last["value"] + "\n" + x["text"]).strip()
                         last["lines"].append(x["id"])
         for f in out:                                         # a value the layout saw as text of its own
@@ -415,6 +442,8 @@ class _Doc:
 
     def found(self, name: str, text: str, lines: list[int], value=None) -> dict | None:
         text = "\n".join(" ".join(t.split()) for t in WIDTH.sub("", text).strip().split("\n") if t.strip())
+        if name.endswith("address"):                          # the phone number after it on the same line is no part of it
+            text = re.split(r"(?i)\s(?:hotline|tel\b|phone|(?:លេខ)?ទូ\S{0,4}ព្ទ)", text)[0]
         v = value if value is not None else value_of(name, text.replace("\n", " "), self.cur)
         if v is None or v == []:
             return None
@@ -426,7 +455,7 @@ class _Doc:
 
 
 def amount_like(s: str) -> bool:
-    return bool(re.fullmatch(r"[\s\d.,$៛฿%x×\-()]+|(?:usd|khr|thb)[\s\d.,]+", arabic(s).strip().lower()))
+    return bool(re.fullmatch(r"[\s\d.,$៛฿%x×\-()]+|[a-z]{2,3}[.\s]*\d[\s\d.,]*", arabic(s).strip().lower()))
 
 
 def _items(doc: _Doc, doc_type: str) -> tuple[list[dict], set[int]]:
@@ -437,17 +466,27 @@ def _items(doc: _Doc, doc_type: str) -> tuple[list[dict], set[int]]:
             continue
         for h, row in enumerate(b["grid"][:3]):
             cols: dict[int, tuple[str, float]] = {}
+            both: dict[int, tuple[str, str]] = {}
             for j, c in enumerate(row):
                 m = match(c["text"], _COLS, 0.75) if c["text"].strip() else None
-                if m:
+                two = [match(w, _COLS, 0.85) for w in c["text"].split()] if 2 <= len(c["text"].split()) <= 3 else []
+                if len(two) == 2 and all(two) and {two[0][0], two[1][0]} <= {"qty", "unit", "unit_price", "amount"} and two[0][0] != two[1][0]:
+                    if c.get("colspan") == 2:                 # over two columns
+                        cols[j], cols[j + 1] = two
+                    else:
+                        both[j] = (two[0][0], two[1][0])
+                elif m:
                     cols[j] = m
             seen: dict[str, int] = {}
             for j, (f, s) in sorted(cols.items(), key=lambda t: -t[1][1]):
                 seen.setdefault(f, j)
+            for j, fs in both.items():
+                for f in fs:
+                    seen.setdefault(f, j)
             if "amount" not in seen and "unit_price" in seen and max(seen.values()) == seen["unit_price"]:
                 seen["amount"] = seen.pop("unit_price")                         # one price column: what the row costs
             if "name" in seen and len(seen) >= 2 and (best is None or len(seen) > len(best[2])):
-                best = (b, h, seen)
+                best = (b, h, seen, both)
     out, used = [], set()
     if best is None:
         for b in doc.blocks if doc_type == "receipt" else ():
@@ -463,11 +502,14 @@ def _items(doc: _Doc, doc_type: str) -> tuple[list[dict], set[int]]:
                     out.append({k: v for k, v in got.items() if v})
                     used |= {i for v in out[-1].values() for i in v["lines"]}
         return out, used
-    b, h, cols = best
+    b, h, cols, both = best
+    sums = {f: v for f, v in _KEYS[doc_type].items() if f in MONEY + ("payment_method",)}
     for row in b["grid"][h + 1:]:
         name = row[cols["name"]]
+        if out and any(match(c["text"], sums, 0.95) for c in row if c["text"].strip()):
+            break                                             # the totals start here
         texts = [c["text"] for c in row if c["text"].strip()]
-        label = match(" ".join(texts[:1]), {f: v for f, v in _KEYS[doc_type].items() if f in MONEY + ("payment_method",)}, 0.85) if texts else None
+        label = match(" ".join(texts[:1]), sums, 0.85) if texts else None
         numbers = sum(bool(row[j]["text"].strip()) for f, j in cols.items() if f in ("qty", "unit_price", "amount"))
         if not name["text"].strip() or not numbers or label:
             continue
@@ -478,7 +520,17 @@ def _items(doc: _Doc, doc_type: str) -> tuple[list[dict], set[int]]:
                 m = re.match(r"^\s*([\d០-៩]{1,2})[.)]?\s+(?=\D)", t)
                 if m and len(out) + 1 == int(arabic(m[1])):
                     t = t[m.end():]
-            v = doc.found(f, t, row[j]["lines"])
+            ids = row[j]["lines"]
+            if j in both and f in both[j]:                    # "1" and "1,500" in one cell: each to its own column
+                part = [(doc.lines[i]["text"], [i]) for i in ids if i in doc.lines]
+                if len(part) == 1:
+                    part = [(w, ids) for w in part[0][0].split()]
+                price = f in ("unit_price", "amount")
+                part = [x for x in part if bool(MONEY_TEXT.fullmatch(arabic(x[0]).strip())) == price and re.search(r"[\d០-៩]", x[0])]
+                if len(part) != 1:
+                    continue
+                t, ids = part[0]
+            v = doc.found(f, t, ids)
             if v:
                 item[f] = v
         if "name" in item and len(item) > 1:
@@ -487,14 +539,402 @@ def _items(doc: _Doc, doc_type: str) -> tuple[list[dict], set[int]]:
     return out, used
 
 
+MONEY_TEXT = re.compile(r"[-(]?\s*(?:[$៛฿]|\b[a-z]{2,3}(?![a-z])\.?)?\s*[-(]?\s*(?:\d{1,3}(?:\s?[.,]\s?\d{3})+(?:[.,]\s?\d{2})?|\d+[.,]\s?\d{2}|\d{1,3}(?:\s\d{3})+|\d+\s*[$៛฿]|(?<=\$)\d{1,3}\s\d{2}|(?<=\$)\d{1,3}[.,]\d|(?<=[$៛฿])\s*\d+|\d{2,5}00|0)\)?\s*[$៛฿]?", re.I)
+
+
+MEASURE = re.compile(r"\s*(\d{1,4}(?:[.,]\s?\d{1,2})?)\s*(m3|m³|m2|m|kg|g|kwh|l|pcs?|%)\s*", re.I)       # "30. 0M3"
+NO_GOODS = re.compile("ប្រាក់កក់|អត្រាប្តូរ|deposit|exchange|អំណាន", re.I)
+
+
+def _rows(doc: _Doc) -> list[list[dict]]:
+    """The page's text as rows, by where it stands (the page may be a little turned): [{text, id, x, money}], left to
+    right. A price at the end of a text is a cell of its own."""
+    ls = [x for x in doc.lines.values() if x["text"].strip() and not x.get("background")]
+    q = {x["id"]: np.asarray(x["polygon"], float).reshape(-1, 2) for x in ls}
+    turn = [np.arctan2(*(p[1] - p[0])[::-1]) for p in q.values() if len(p) == 4 and np.ptp(p[:, 0]) > 3 * np.ptp(p[:, 1])]
+    t = float(np.median(turn)) if turn else 0.0
+    spin = np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]])
+    at = {i: p @ spin.T for i, p in q.items()}
+    rows: list[dict] = []
+    for x in sorted(ls, key=lambda x: at[x["id"]][:, 1].mean()):
+        b = at[x["id"]]
+        y, h, x0 = b[:, 1].mean(), np.ptp(b[:, 1]), b[:, 0].min()
+        cells = [{"text": x["text"].strip(), "id": x["id"], "x": x0}]
+        glued = re.fullmatch(r"(\$?\s?\d{1,4}\.\d{2})(\d{1,2}(?:\.\d)?\s?%)", arabic(x["text"]).strip())      # "$2.7563.6%": price and discount
+        if glued:
+            cells = [dict(cells[0], text=glued[1]), dict(cells[0], text=glued[2], x=(x0 + b[:, 0].max()) / 2)]
+        m = re.match(r"^(.*[^\d\s.,$៛฿x×@].*?)\s+(" + MONEY_TEXT.pattern + r")$", arabic(x["text"].strip()), re.I)
+        if m and not find_date(x["text"]):
+            cells = [dict(cells[0], text=x["text"].strip()[: m.end(1)]), dict(cells[0], text=x["text"].strip()[m.start(2):], x=b[:, 0].max())]
+        for r in rows[-3:]:
+            if abs(y - r["y"]) < 0.5 * min(h, r["h"]):
+                r["cells"] += cells
+                r["y"], r["h"] = (r["y"] * r["n"] + y) / (r["n"] + 1), (r["h"] * r["n"] + h) / (r["n"] + 1)
+                r["n"] += 1
+                break
+        else:
+            rows.append({"y": y, "h": h, "n": 1, "cells": cells})
+    for a, b in zip(rows, rows[1:]):                          # one row that the paper's bend tore apart: prices only, right of the rest
+        if (abs(a["y"] - b["y"]) < 0.8 * min(a["h"], b["h"]) and a["cells"] and min(c["x"] for c in b["cells"]) > max(c["x"] for c in a["cells"])
+                and all(MONEY_TEXT.fullmatch(arabic(c["text"]).strip()) for c in b["cells"])):
+            b["cells"], a["cells"] = a["cells"] + b["cells"], []
+    rows = [r for r in rows if r["cells"]]
+    for r in rows:
+        r["cells"].sort(key=lambda c: c["x"])
+        for a, b in zip(r["cells"], r["cells"][1:]):          # "15," and "000": one price found as two texts
+            if re.search(r"\d\s*[.,]\s*$", arabic(a["text"])) and re.fullmatch(r"\s*\d{3}(?:[.,]\d{2,3})?\s*", arabic(b["text"])):
+                b["text"], b["x"], a["text"] = a["text"] + b["text"].strip(), a["x"], ""
+        r["cells"] = [c for c in r["cells"] if c["text"]]
+        for c in r["cells"]:
+            if re.fullmatch(r"(?:រ|f|ƒ|i|ន)\s?(?:\d{1,3}(?:[,.]\d{3})+|\d{4,7})", arabic(c["text"])):
+                c["text"] = "៛" + c["text"][1:].strip()
+            c["money"] = bool(MONEY_TEXT.fullmatch(arabic(c["text"]).strip()))
+        if sum(c["money"] for c in r["cells"]) > 1:           # a lone 0 beside a real price: a speck
+            r["cells"] = [c for c in r["cells"] if arabic(c["text"]).strip() != "0"]
+    return [r["cells"] for r in rows]
+
+
+def _beside(doc: _Doc, names: dict[str, list[str]]) -> dict:
+    """Who and when, on a receipt: the text right after its name in the same row, or "invoice SA01-26" in one text."""
+    names = {k: v for k, v in names.items() if k in ("cashier", "receipt_no", "invoice_no", "payment_method")}
+    got: dict[str, dict] = {}
+    for cells in _rows(doc):
+        for a, b in zip(cells, cells[1:] + [None]):
+            m = match(a["text"], names, 0.8) if len(_key(a["text"])) >= 4 else None
+            if m and b is not None and not match(b["text"], _KEYS["receipt"], 0.95) and re.search(r"[^\W_]", b["text"]):
+                v = doc.found(m[0], b["text"], [b["id"]])
+                if v:
+                    got.setdefault(m[0], v)
+                continue
+            w = re.match(r"^\s*([^:៖]{3,25}?)\s*[:៖]\s*(\S.*)$", a["text"])
+            m = match(w[1], {"cashier": names["cashier"]}, 0.9) if w and "cashier" in names else None
+            if m:
+                v = doc.found("cashier", w[2], [a["id"]])
+                if v:
+                    got.setdefault("cashier", v)
+                continue
+            w = re.match(r"^(\S{4,})\s+\$?(\S*\d\S{3,})$", a["text"].strip())
+            m = match(w[1], names, 0.9) if w else None
+            if m and m[0] in ("receipt_no", "invoice_no"):
+                v = doc.found(m[0], w[2], [a["id"]])
+                if v:
+                    got.setdefault(m[0], v)
+    return got
+
+
+def _level(rows: list[list[dict]], sums: dict[str, list[str]]) -> list[list[dict]]:
+    """On curved paper the amounts of the totals stand up to a line lower than their names. Where names that ask for an
+    amount ("Sub-total ($)", "Total:") and amounts come out even but not row by row, they are paired in order."""
+    def asks(c):
+        return bool(re.search(r"[:៖]\s*$|\((?:\$|៛|usd|khr)\)\s*[:៖]?\s*$|\$\s*$", c["text"], re.I))
+
+    out, i = [], 0
+    while i < len(rows):
+        j, names, money, torn = i, [], [], False
+        while j < len(rows) and j - i < 8:
+            n, m = [c for c in rows[j] if not c["money"] and re.search(r"[^\W\d_]{2,}", c["text"])], [c for c in rows[j] if c["money"]]
+            if len(n) > 1 or len(m) > 1 or n and not asks(n[0]) or not n and not m or j == i and (m or not match(re.sub(r"\(.*?\)", "", n[0]["text"]), sums, 0.85)):
+                break
+            names, money, j = names + n, money + m, j + 1
+            torn = torn or len(names) > 1 and len(names) > len(money)
+            if len(names) == len(money):
+                break
+        if torn and names and len(names) == len(money):
+            out += [[a, b] for a, b in zip(names, money)]
+            i = j
+        else:
+            out.append(rows[i])
+            i += 1
+    return out
+
+
+def _slip(doc: _Doc, names: dict[str, list[str]]) -> tuple[dict, list[dict], list[dict]]:
+    """Totals and goods of a receipt without a drawn table: "name ... price" on one row, or the name on one row and
+    "2 x 1.50   3.00" on the next. Goods end where the first total stands. Also the amounts under the goods whose name
+    could not be read."""
+    sums = {k: v for k, v in names.items() if k in MONEY or k == "payment_method"}
+    totals: dict[str, dict] = {}
+    items: list[dict] = []
+    above = wait = None
+    ended = False
+    loose: list[dict] = []
+
+    def put(item, k, text, ids):
+        v = doc.found(k, text, ids)
+        if v:
+            item[k] = v
+
+    page = _rows(doc)
+    lone = {a[0]["id"]: b for a, b in zip(page, page[1:]) if a and len(b) == 1 and re.fullmatch(r"\d{1,3}", arabic(b[0]["text"]).strip()) and b[0]["x"] > a[-1]["x"]}
+    for cells in _level(page, sums):
+        money = [c for c in cells if c["money"] and not (phone(c["text"]) and not currency(c["text"]))]
+        words = [c for c in cells if not c["money"] and re.search(r"[^\W\d_]{2,}", c["text"])]
+        rest = [c for c in cells if not c["money"] and c not in words]
+        label = " ".join(c["text"] for c in words)
+        if wait and money and not words and wait not in totals:                # the amount stands under its name
+            v = doc.found(wait, money[-1]["text"], [money[-1]["id"]])
+            if v:
+                totals[wait] = v
+                wait, ended = None, ended or bool(items)
+                continue
+        wait = None
+        m = match(re.sub(r"\(?\d+(?:[.,]\d+)?\s*%\)?", "", arabic(label)), sums, 0.85) if label else None
+        if not m and items and money and 3 <= len(_key(label)) <= 6:          # "ASH", "OTAL": the start or end of the word is lost
+            k = _key(label)
+            m = next(((f, 0.85) for f in ("total", "received", "change", "subtotal") for n in sums.get(f, []) + (sums.get("payment_method", []) if f == "received" else [])
+                      if len(n) <= len(k) + 2 and k in n), None)
+        if m:
+            name = "received" if m[0] == "payment_method" else m[0]
+            if not money and len(cells) > 1 and re.fullmatch(r"\d{1,7}", arabic(cells[-1]["text"]).strip()):
+                money = [cells[-1]]                           # "Change   500": beside such a name a plain number is an amount
+            if money and name == "total":                     # the same total twice, in riel and in dollars
+                c = currency(money[-1]["text"]) or currency(label)
+                name = "total_khr" if c and c[0] == "KHR" and not currency(money[-1]["text"]) and doc.cur is None else "total_usd" if c and c[0] == "USD" and doc.cur == "KHR" else "total_khr" if c and c[0] == "KHR" and doc.cur == "USD" else name
+            if money and name not in totals:
+                v = doc.found(name, money[-1]["text"], [money[-1]["id"]])
+                if v:
+                    totals[name] = v
+                    ended = ended or bool(items) or name in ("subtotal", "total")
+            elif not money and m[1] >= 0.95:
+                wait = name
+            above = None
+            continue
+        if (ended or items and not words) and money:
+            loose += [c for c in money]
+        if ended:
+            continue
+        few = [c for c in cells if words and c not in words and re.fullmatch(r"\d{1,3}", arabic(c["text"]).strip()) and c["x"] > words[-1]["x"]]
+        if not money and items and len(few) >= 2:             # "serum   1   10   10": whole prices, which the sums show
+            q, u = int(arabic(few[0]["text"])), int(arabic(few[1]["text"]))
+            last = few[2] if len(few) > 2 else next(iter(lone.get(cells[0]["id"], [])), None)
+            if last is not None and 0 < q * u == int(arabic(last["text"])):
+                item, t = {}, arabic(label)
+                row = re.match(rf"^\s*({len(items) + 1})[.)]?\s*(?=[^\d\s])", t)
+                if row:
+                    put(item, "no", row[1], [words[0]["id"]])
+                put(item, "name", label[row.end():] if row else label, [c["id"] for c in words])
+                for k, c in (("qty", few[0]), ("unit_price", few[1]), ("amount", last)):
+                    put(item, k, c["text"], [c["id"]])
+                items.append(item)
+                above = None
+                continue
+        if not money:
+            number = sum(c.isdigit() for c in arabic(label)) > sum(c.isalpha() for c in label)        # "INV/20250001" names no goods
+            above = words if words and not number and not re.search(SEP, label) and not find_date(label) and not phone(label) else None
+            continue
+        if find_date(" ".join(c["text"] for c in cells)) or re.search(SEP + r"\s*$", label):
+            continue
+        item: dict = {}
+        times = re.search(r"(?<![\d.,])(\d{1,3})\s*(?:[x×*@★]|pcs?\b)|\b[x×]\s*(\d{1,3})(?![\d.,])", arabic(" ".join(c["text"] for c in rest + words)), re.I)
+        title = words or above
+        if title:
+            text = " ".join(c["text"] for c in title)
+            stuck = re.match(rf"^\s*({len(items) + 1})(?=[a-z\u1780-\u17b3])", arabic(text))      # "1cleanser"
+            row = stuck or re.match(rf"^\s*({len(items) + 1})[.)]?\s+(?=[^\d\s])", arabic(text)) if any(re.fullmatch(r"\d{1,3}", arabic(c["text"]).strip()) for c in rest) or "no" in (items[-1] if items else {}) else stuck
+            if row:
+                put(item, "no", row[1], [title[0]["id"]])
+                text = text[row.end():].strip()
+            lead = re.match(r"^\s*(\d{1,2})\s*[x×]?\s+(?=[^\d\s])", arabic(text))
+            put(item, "name", re.sub(r"\s*[x×@]\s*\d{1,3}\s*$", "", text[lead.end():] if lead else text), [c["id"] for c in title])
+            few = [c for c in rest if re.fullmatch(r"\s*[x×]?\s*\d{1,3}\s*[x×]?\s*", arabic(c["text"]))]
+            if few and words and few[0]["x"] < words[0]["x"] and re.fullmatch(rf"\s*{len(items) + 1}\s*", arabic(few[0]["text"])) and (len(few) > 1 or times):
+                put(item, "no", few[0]["text"], [few[0]["id"]])                # the number of the row, left of the name
+                few = few[1:]
+            small = next((c for c in few if re.search("[x×]", c["text"])), few[0] if few else None)
+            if small:
+                put(item, "qty", small["text"], [small["id"]])
+            elif times:
+                put(item, "qty", times[1] or times[2], [(rest + words)[0]["id"]])
+            elif lead:
+                put(item, "qty", lead[1], [title[0]["id"]])
+            each = re.search(r"\d\s*[x×*@★]\s*(" + MONEY_TEXT.pattern + r")\s*$", arabic(" ".join(c["text"] for c in rest)), re.I)
+            if len(money) > 1:
+                n, last = item["qty"]["value"] if "qty" in item else 1, amount(money[-1]["text"], doc.cur)
+                each_ = [c for c in money[:-1] if last and abs(n * (amount(c["text"], doc.cur) or 0) - last) < 0.006]      # price, discount, total: the price is the one that fits
+                one = each_[0] if each_ else money[0] if len(money) > 2 else money[-2]
+                put(item, "unit_price", one["text"], [one["id"]])
+            elif each:
+                put(item, "unit_price", each[1], [rest[-1]["id"]])
+            put(item, "amount", money[-1]["text"], [money[-1]["id"]])
+            how = next((h for c in cells if not c["money"] and (h := MEASURE.fullmatch(arabic(c["text"])))), None)
+            if how and "qty" not in item:
+                ids = [c["id"] for c in cells if not c["money"] and MEASURE.fullmatch(arabic(c["text"]))][:1]
+                put(item, "qty", how[1].replace(" ", ""), ids)
+                put(item, "unit", how[2], ids)
+            if "name" in item and "amount" in item and not NO_GOODS.search(item["name"]["text"]) and not phone(item["name"]["text"]):
+                items.append(item)
+        elif items and "qty" not in items[-1]:                # the quantity and the price stand under the name and its amount
+            q = times or next((re.fullmatch(r"\s*(\d{1,3})()\s*", arabic(c["text"])) for c in rest if re.fullmatch(r"\s*\d{1,3}\s*", arabic(c["text"]))), None)
+            if q:
+                put(items[-1], "qty", q[1] or q[2], [cells[0]["id"]])
+                put(items[-1], "unit_price", money[0]["text"], [money[0]["id"]])
+        above = None
+    return totals, items, [v for c in loose if (v := doc.found("amount", c["text"], [c["id"]])) and v["value"] > 0]
+
+
+def _prove(out: dict, items: list[dict], loose: list[dict]) -> None:
+    """Names an amount without a readable name when the sums leave no other choice: the goods add up to it, it is the
+    total less tax, or the cash less the change. What was read with its name stays, but for a $ read as a 5 or an 8
+    ("53.30" for $3.30), when the goods add up to the rest."""
+    val = lambda k: out[k]["value"] if k in out and isinstance(out[k]["value"], (int, float)) else None       # noqa: E731
+    same = lambda a, b: abs(a - b) <= max(0.006, 0.0005 * abs(b))                                             # noqa: E731
+    sums = [i["amount"]["value"] for i in items if "amount" in i]
+    goods = sum(sums) if items and len(sums) == len(items) else None
+    spare = list(loose)
+    for k in ("subtotal", "total"):
+        t = arabic(out[k]["text"]).strip() if k in out else ""
+        if goods and re.match(r"[58]\d", t) and not same(val(k), goods) and same(amount(t[1:]) or 0, goods):
+            out[k] = dict(out[k], value=amount(t[1:]), by="sums")
+
+    def take(name, want):
+        got = next((v for v in spare if same(v["value"], want)), None) if name not in out and want else None
+        if got:
+            out[name] = dict(got, by="sums")
+            spare.remove(got)
+        return got is not None
+
+    if val("total") and "total_khr" not in out:               # the same in riel, under the total in dollars
+        k = next((v for v in spare if (currency(v["text"]) or ("KHR",))[0] == "KHR" and 3900 <= v["value"] / val("total") <= 4250 and v["value"] == int(v["value"])), None)
+        if k and (currency(out["total"]["text"]) or ("USD",))[0] == "USD" and (val("total") < 1000 or currency(out["total"]["text"])):
+            out["total_khr"] = dict(k, by="sums")
+            spare.remove(k)
+    if val("total") is None and val("received") is not None and val("change") is not None:
+        take("total", val("received") - val("change"))
+    if goods is not None and val("total") is None and val("subtotal") is None:
+        fits = [v for v in spare if same(v["value"], goods)]
+        pair = next(((t, v) for t in spare for v in spare if v is not t and same(goods + t["value"], v["value"]) and t["value"] < 0.25 * goods), None)
+        if pair and fits:                                     # goods, tax, total
+            for k, v in (("subtotal", fits[0]), ("tax", pair[0]), ("total", pair[1])):
+                if k not in out:
+                    out[k] = dict(v, by="sums")
+                    spare = [x for x in spare if x is not v]
+        elif fits:
+            take("total", goods)
+    if goods is not None and val("total") is not None and not same(goods, val("total")):
+        take("subtotal", goods)
+    if val("total") is not None and val("subtotal") is not None and "discount" not in out and val("total") > val("subtotal"):
+        take("tax", val("total") - val("subtotal"))
+    if val("total") is not None:
+        if val("change") is not None:
+            take("received", val("total") + val("change"))
+        if val("received") is not None and val("received") > val("total"):
+            take("change", val("received") - val("total"))
+        if val("received") is None and val("change") is None:
+            pair = [(a, b) for a in spare for b in spare if a is not b and a["value"] > b["value"] and same(a["value"] - b["value"], val("total"))]
+            if len({(a["value"], b["value"]) for a, b in pair}) == 1:
+                take("received", pair[0][0]["value"])
+                take("change", pair[0][1]["value"])
+
+
+
+
+def _lower(doc: _Doc, keys: list[str], fits) -> tuple[str, list[int]] | None:
+    """The value to the right of a name, though printed up to a line lower or higher (bills with boxes): the nearest that
+    `fits` and that no other text stands between."""
+    mid = lambda b: (b[1] + b[3]) / 2                                             # noqa: E731
+    for i, x in doc.lines.items():
+        ps = [p for p in _parts(x["text"]) if len(p) >= 5]
+        if not ps or max(SequenceMatcher(None, p, n).ratio() for p in ps for n in keys) < 0.9:
+            continue
+        a = doc.boxes[i]
+        h = a[3] - a[1]
+        near = [(abs(mid(doc.boxes[j]) - mid(a)), j) for j, y in doc.lines.items() if j != i and doc.boxes[j][0] > a[2] and abs(mid(doc.boxes[j]) - mid(a)) < 1.1 * h and fits(y["text"])]
+        if near:
+            j = min(near)[1]
+            return doc.lines[j]["text"], [j]
+    return None
+
+
+def _payable(doc: _Doc, out: dict, facts: list[dict]) -> None:
+    """A bill may show a sum called "total" and, further down, what has to be paid: the second is the total."""
+    keys = [_key(n) for n in PAYABLE]
+    hits = [(f["value"], f["lines"]) for f in facts if max(SequenceMatcher(None, p, n).ratio() for p in _parts(f["key"]) or [""] for n in keys) >= 0.9]
+    for cells in _rows(doc):
+        for a, b in zip(cells, cells[1:]):
+            if b["money"] and not a["money"] and max(SequenceMatcher(None, p, n).ratio() for p in _parts(a["text"]) or [""] for n in keys) >= 0.9:
+                hits.append((b["text"], [b["id"]]))
+    low = _lower(doc, [n for n in keys if len(n) >= 8], lambda t: bool(MONEY_TEXT.fullmatch(arabic(t).strip())))
+    for text, ids in hits + ([low] if low else []):
+        v = doc.found("total", text, ids) if re.search(r"\d", arabic(text)) else None
+        c = currency(text)
+        if not v or not v["value"] or c and doc.cur in ("USD", "KHR") and c[0] != doc.cur:
+            continue
+        old = out.get("total")
+        if old and (old["value"] != v["value"] or "discount" in out and not set(old["lines"]) & set(ids)):
+            out.setdefault("subtotal", old)
+        out["total"] = v
+        return
+
+
+def _meter(doc: _Doc, facts: list[dict]) -> list[dict]:
+    """A bill for what was used: a row of numbers only, where one times the next is an amount on the page."""
+    sums = {amount(x["text"], doc.cur): i for i, x in doc.lines.items() if amount_like(x["text"]) and amount(x["text"], doc.cur)}
+    for cells in _rows(doc):
+        nums = [c for c in cells if re.fullmatch(r"[\d.,\s]+[$៛฿]?", arabic(c["text"]).strip()) and re.search(r"\d", arabic(c["text"]))]
+        for a, b in zip(nums, nums[1:]):
+            q, p = amount(a["text"], doc.cur), amount(b["text"], doc.cur)
+            if q and p and q > 1 and p > 1 and nums.index(b) >= 2 and round(q * p, 2) in sums:
+                i = sums[round(q * p, 2)]
+                return [{"qty": doc.found("qty", a["text"], [a["id"]], q), "unit_price": doc.found("unit_price", b["text"], [b["id"]]),
+                         "amount": doc.found("amount", doc.lines[i]["text"], [i])}]
+    return []
+
+
+def _finish(doc: _Doc, items: list[dict], rows: list[dict], names: dict, paid: tuple = ()) -> None:
+    """Goods from a table: what its columns did not give, from the same row of the page; a name that goes on in the
+    next line; a quantity that the price and the amount contradict."""
+    page = _rows(doc)
+    at = {c["id"]: n for n, r in enumerate(page) for c in r}
+    for it in items:
+        twin = next((r for r in rows if r is not it and "amount" in r and "amount" in it and set(r["amount"]["lines"]) & set(it["amount"]["lines"])), None)
+        for k in ("no", "qty", "unit_price") if twin else ():
+            if k not in it and k in twin and twin[k]["lines"] != it.get("name", {}).get("lines"):
+                it[k] = twin[k]
+        if all(k in it for k in ("unit_price", "amount")) and it["unit_price"]["value"] and re.fullmatch(r"\$\s?\d{3,5}", arabic(it["amount"]["text"]).strip()) \
+                and any(abs(it["amount"]["value"] / 100 - n * it["unit_price"]["value"]) < 0.006 for n in range(1, 21)):
+            it["amount"] = dict(it["amount"], value=it["amount"]["value"] / 100, by="sums")       # "$240" for $2.40
+        if all(k in it for k in ("qty", "unit_price", "amount")) and it["unit_price"]["value"] and it["qty"]["lines"] != it["amount"]["lines"]:
+            n = it["amount"]["value"] / it["unit_price"]["value"]
+            sure = min(it["unit_price"]["confidence"] or 0, it["amount"]["confidence"] or 0)
+            stuck = str(it["qty"]["value"]).startswith(str(round(n)))         # "3" and a speck read as 32
+            if it["qty"]["value"] != round(n) and abs(n - round(n)) < 0.002 and 1 <= n < 100 and ((it["qty"]["confidence"] or 0) < sure or stuck):
+                it["qty"] = dict(it["qty"], value=int(round(n)), by="sums")
+        if all(k in it for k in ("qty", "unit_price", "amount")) and it["qty"]["value"] == 1 and it["unit_price"]["value"] != it["amount"]["value"] and len(items) == 1 \
+                and (it["unit_price"]["confidence"] or 0) <= (it["amount"]["confidence"] or 0) and it["amount"]["value"] in paid and it["unit_price"]["value"] not in paid:
+            it["unit_price"] = dict(it["unit_price"], value=it["amount"]["value"], by="sums")
+        if "unit_price" in it and "amount" in it:             # "1 8.99" read as 18.99: the quantity stands in front of the price
+            t, a = arabic(it["unit_price"]["text"]).strip(), arabic(it["amount"]["text"]).strip()
+            m = re.fullmatch(r"(\d{1,2})\s*" + re.escape(a), t) if it["amount"]["value"] else None
+            if m and m[1] == "1" and ("qty" not in it or it["qty"]["lines"] == it.get("name", {}).get("lines") or "no" not in it):
+                one = it["unit_price"]
+                it["unit_price"] = dict(one, value=it["amount"]["value"], by="sums")
+                it["qty"] = dict(one, value=1, text="1", by="sums")
+        name = it.get("name")
+        if not name:
+            continue
+        own = [i for i in name["lines"] if i in doc.lines and name["text"][-12:] in doc.lines[i]["text"]]
+        if not own:
+            continue
+        for k in range(2):
+            i = own[0] if k == 0 else name["lines"][-1]
+            nxt = page[at[i] + 1] if i in at and at[i] + 1 < len(page) else []
+            a = doc.boxes[i]
+            if len(nxt) != 1 or nxt[0]["money"] or not re.search(r"[^\W\d_]{2,}", nxt[0]["text"]) or re.search(SEP, nxt[0]["text"]):
+                break
+            b, h, t = doc.boxes[nxt[0]["id"]], a[3] - a[1], nxt[0]["text"]
+            if abs(b[0] - a[0]) > 0.6 * h or b[1] - a[3] > 0.8 * h or re.match(r"\s*[-–—•*+(\"]", t) or match(t, names, 0.85) or any(nxt[0]["id"] in v["lines"] for j in items for v in j.values()):
+                break
+            name = it["name"] = doc.found("name", name["text"] + " " + t, [n for n in name["lines"] if n != nxt[0]["id"]] + [nxt[0]["id"]])
+
+
 def _heads(doc: _Doc) -> list[dict]:
     """Header blocks that name somebody: not the kingdom's lines, a number, a date or an address."""
     out = []
     for k, b in enumerate(doc.blocks):
         if b["kind"] != "header" or KINGDOM.search(b["text"]):
             continue
-        ls = [x for x in b["lines"] if not re.search(SEP, x["text"]) and not find_date(x["text"]) and not LUNAR.search(x["text"])
-              and not re.match(r"^\s*(?:លេខ|no\b|ref)", x["text"], re.I) and not phone(x["text"])]
+        ls = [x for x in b["lines"] if sum(c.isalnum() for c in x["text"]) > 2 and (x.get("confidence") is None or x["confidence"] >= 0.2) and not re.search(SEP, x["text"]) and not find_date(x["text"]) and not LUNAR.search(x["text"])
+              and not re.match(r"^\s*(?:លេខ|no\b|ref)", x["text"], re.I) and not phone(x["text"]) and not re.match("\\s*(?:ទូរ?ស័ព្ទ|tel\\b|phone)", x["text"], re.I)]
         if ls:
             out.append({"k": k, "lines": ls})
     return out
@@ -522,22 +962,49 @@ def _shop(doc: _Doc, out: dict, who: str) -> None:
         _put(out, doc, f"{who}_name", *_joined(ls))
     else:
         for b in doc.blocks[:4]:
-            if b["lines"] and b["kind"] not in ("fields", "table") and not PLACE.search(b["lines"][0]["text"]) and not re.search(SEP, b["lines"][0]["text"]):
+            if b["lines"] and b["kind"] not in ("fields", "table") and not PLACE.search(b["lines"][0]["text"]) and not re.search(SEP, b["lines"][0]["text"]) \
+                    and sum(c.isalpha() for c in b["lines"][0]["text"]) > 2 and (b["lines"][0].get("confidence") is None or b["lines"][0]["confidence"] >= 0.2) and not match(b["lines"][0]["text"], {"paper": [_key(w) for w in PAPERS]}, 0.85) \
+                    and not re.search(r"(?i)\b(?:receipt|invoice)\s*$", b["lines"][0]["text"]):
                 _put(out, doc, f"{who}_name", b["lines"][0]["text"], [b["lines"][0]["id"]])
                 break
-    for b in doc.blocks:
-        if b["kind"] in ("fields", "table"):
+    ls = [x for b in doc.blocks if b["kind"] not in ("fields", "table") for x in b["lines"]]
+    many = [len(PLACE.findall(x["text"])) for x in ls]
+    for i, x in enumerate(ls):
+        if many[i] < 2 and not (many[i] and i + 1 < len(ls) and many[i + 1] >= 2 and re.search(r"[\d០-៩]", x["text"])):
             continue
-        ls = b["lines"]
-        on = [i for i, x in enumerate(ls) if len(PLACE.findall(x["text"])) >= (1 if i and PLACE.search(ls[i - 1]["text"]) else 2)]
-        if on:
-            end = on[0]
-            while end + 1 < len(ls) and not re.search(SEP, ls[end + 1]["text"]) and not phone(ls[end + 1]["text"]) and end + 1 - on[0] < 3:
-                end += 1
-            text, ids = _joined(ls[on[0]: end + 1])
-            text = re.split(r"(?i)\s(?:hotline|tel|phone|ទូរស័ព្ទ|លេខទូរស័ព្ទ)\b", re.sub(rf"^\s*(?:អាសយដ្ឋាន|address)\s*{SEP}?\s*", "", text, flags=re.I))[0]
-            _put(out, doc, f"{who}_address", text, ids)
+        end = i
+        while end + 1 < len(ls) and end - i < 3 and not re.search(SEP, ls[end + 1]["text"]) and not phone(ls[end + 1]["text"]):
+            a, b = doc.boxes[ls[end]["id"]], doc.boxes[ls[end + 1]["id"]]
+            same = any(x["id"] == ls[end]["id"] for c in doc.blocks for x in c["lines"] if any(y["id"] == ls[end + 1]["id"] for y in c["lines"]))
+            if not (same or many[end + 1] and -0.5 < (b[1] - a[3]) / max(1.0, a[3] - a[1]) < 1.0):
+                break
+            end += 1
+        text, ids = _joined(ls[i: end + 1])
+        text = re.sub(rf"^\s*(?:អាសយដ្ឋាន|address)\s*{SEP}?\s*", "", text, flags=re.I)
+        _put(out, doc, f"{who}_address", text, ids)
+        break
+
+
+def _longer(doc: _Doc, out: dict) -> None:
+    """A receipt's address over several rows, each of which may have been found in parts."""
+    a = out.get("shop_address")
+    if not a or not a["lines"]:
+        return
+    rows = _rows(doc)
+    k = next((n for n, r in enumerate(rows) if any(c["id"] == a["lines"][0] for c in r)), None)
+    if k is None:
+        return
+    text, ids = "", []
+    for n, r in enumerate(rows[k: k + 4]):
+        t = " ".join(c["text"] for c in r)
+        if n and (re.search(SEP + r"|\([A-Z]{3}\)", t) or phone(t) or find_date(t) or not PLACE.search(t) or match(t, _KEYS["receipt"], 0.85)):
             break
+        text, ids = (text + " " + t).strip(), ids + [c["id"] for c in r]
+    text = re.sub(rf"^\s*(?:អាសយដ្ឋាន|ទីតាំង|address|location)\s*{SEP}?\s*", "", text, flags=re.I)
+    if len(text) > len(a["text"]) + 5 and SequenceMatcher(None, a["text"][:20], text[:20]).ratio() > 0.8:
+        v = doc.found("shop_address", text, ids)
+        if v:
+            out["shop_address"] = v
 
 
 def _letter(doc: _Doc, out: dict, sign: tuple[str, str], date: str, place: str | None, lunar: str | None) -> None:
@@ -604,6 +1071,53 @@ def _letter(doc: _Doc, out: dict, sign: tuple[str, str], date: str, place: str |
             _put(out, doc, sign[1 if re.search("^\\s*(?:លោក|ឯកឧត្តម|អ្នកស្រី|mr|ms|dr)", name["text"], re.I) else 0], name["text"], [name["id"]])
 
 
+KIND_OF = {"text": "text", "number": "amount", "date": "date", "time": "time", "phone": "x_phone", "list": "references"}
+
+
+def custom(page, schema: dict) -> dict:
+    """Your own list of fields, for any kind of document:
+
+        {"fields": {"room": {"names": ["បន្ទប់", "Room"], "type": "text"}, "price": {"names": ["តម្លៃ"], "type": "number"}}}
+
+    names: how the field is written on the page (nearly the same letters count too); without them, its own name with
+    spaces for underscores. type: text (default), number, date, time, phone or list. The answer has exactly these fields;
+    one that is not on the page is null and named in `missing`."""
+    want = schema.get("fields") if isinstance(schema, dict) else None
+    if not isinstance(want, dict) or not want:
+        raise ValueError('the schema needs {"fields": {name: {"names": [...], "type": "text"}}}')
+    names, kinds = {}, {}
+    for f, v in want.items():
+        v = v if isinstance(v, dict) else {"names": v}
+        ns = v.get("names") or [f.replace("_", " ")]
+        names[f] = [k for n in ([ns] if isinstance(ns, str) else ns) if (k := _key(str(n)))]
+        kinds[f] = v.get("type", "text")
+        if kinds[f] not in KIND_OF:
+            raise ValueError(f"field {f!r}: type {kinds[f]!r} is not one of {', '.join(KIND_OF)}")
+        if not names[f]:
+            raise ValueError(f"field {f!r} has no name with letters in it")
+    doc = _Doc(page)
+    found: dict[str, tuple[float, dict]] = {}
+
+    def offer(key: str, text: str, lines: list[int]) -> None:
+        m = match(key, names, 0.82)
+        if not m or m[0] in found and found[m[0]][0] >= m[1]:
+            return
+        value = [t.strip(" -–•") for t in text.split("\n") if t.strip(" -–•")] if kinds[m[0]] == "list" else None
+        v = doc.found(KIND_OF[kinds[m[0]]], text, lines, value)
+        if v:
+            found[m[0]] = (m[1], v)
+
+    for f in doc.facts("other", [n for v in want.values() if isinstance(v, dict) for n in ([v["names"]] if isinstance(v.get("names"), str) else v.get("names") or [])] or None):
+        offer(f["key"], f["value"], f["lines"])
+    for cells in _rows(doc):                                  # the text right after the name in the same row
+        for a, b in zip(cells, cells[1:]):
+            m = match(a["text"], names, 0.82)
+            if m and len(_key(a["text"])) < 1.4 * max(len(n) for n in names[m[0]]) and not match(b["text"], names, 0.95):
+                offer(a["text"], b["text"], [b["id"]])
+    return {"schema": SCHEMA, "doc_type": "custom", "fields": {f: found[f][1] if f in found else None for f in want},
+            "missing": [f for f in want if f not in found]}
+
+
 def extract(page, doc_type: str | None = None) -> dict:
     """The page's fields. `page`: a Page read with layout=True, or its to_dict(). doc_type: one of NAMES, or None to
     find out from the page."""
@@ -620,6 +1134,18 @@ def extract(page, doc_type: str | None = None) -> dict:
         names = _KEYS[kind]
         if kind in ("receipt", "invoice"):
             items, used = _items(doc, kind)
+            totals, rows, loose = _slip(doc, names)
+            sums = [totals[k]["value"] for k in ("subtotal", "total") if k in totals]
+            add = lambda rs: round(sum(r["amount"]["value"] for r in rs if "amount" in r), 2)     # noqa: E731
+            if rows and (not items or len(rows) > len(items) and add(rows) in sums and add(items) not in sums):
+                items = rows
+                used = {i for r in rows for v in r.values() for i in v["lines"]}
+            items = items or _meter(doc, facts)
+            _finish(doc, items, rows, names, tuple(out[k]["value"] for k in ("subtotal", "total") if k in out))
+            used |= {i for r in items for v in r.values() for i in v["lines"]}
+            out.update(totals)
+            _payable(doc, out, facts)
+            out.update(_beside(doc, names))
         ranked = []
         buyer = None
         for n, f in enumerate(facts):
@@ -657,17 +1183,22 @@ def extract(page, doc_type: str | None = None) -> dict:
                 _put(out, doc, name, "\n".join(parts), lines, parts)
             elif name == "date" or name in DATES:
                 _put(out, doc, name, value, f["lines"])
+                value = re.sub(r"(?<![\d.])(\d{2})\.(\d{2})[.:](\d{2})(?![\d.])", lambda m: m[0] if find_date(m[0]) and not find_date(value.replace(m[0], "")) else f"{m[1]}:{m[2]}:{m[3]}", value)
                 t = find_time(value[(find_date(value) or (0, 0, 0))[2]:]) if kind == "receipt" and find_date(value) else None
+                if t is None and kind == "receipt" and find_date(value):
+                    t = find_time(value[: find_date(value)[1]])      # "20:33 16 Dec 26"
                 if t is None and kind == "receipt" and find_date(value):
                     m = re.match(r"^\D{0,4}([01]\d|2[0-3])([0-5]\d)\D*$", arabic(value)[find_date(value)[2]:])     # the colon was not read
                     t = (f"{m[1]}:{m[2]}", 0, 0) if m else None
                 if t:
-                    _put(out, doc, "time", value[(find_date(value) or (0, 0, 0))[2]:], f["lines"], t[0])
+                    _put(out, doc, "time", value, f["lines"], t[0])
             else:
                 _put(out, doc, name, value, f["lines"])
             if name in out:
                 taken.add(n)
         _rest(doc, kind, out, who)
+    if kind in ("receipt", "invoice"):
+        _prove(out, items, loose)
     for n, f in enumerate(facts):
         if n in taken:
             continue
@@ -689,6 +1220,8 @@ def _rest(doc: _Doc, kind: str, out: dict, who: str) -> None:
     heads = _heads(doc)
     if kind in ("receipt", "invoice"):
         _shop(doc, out, who)
+        if kind == "receipt":
+            _longer(doc, out)
         if "total" not in out and "subtotal" in out and "tax" not in out and "discount" not in out:
             out["total"] = out["subtotal"]
         for src in ("total", "subtotal"):
@@ -696,6 +1229,16 @@ def _rest(doc: _Doc, kind: str, out: dict, who: str) -> None:
                 c = currency(out[src]["text"])
                 if c:
                     out["currency"] = doc.found("currency", c[1], out[src]["lines"], c[0])
+        if "currency" not in out and "total" in out:          # "Grand total (USD)", "Balance due $"
+            for cells in _rows(doc):
+                c = [currency(a["text"]) for a, b in zip(cells, cells[1:]) if b["id"] in out["total"]["lines"] and match(re.sub(r"\(.*?\)|\$", "", a["text"]), {"total": _KEYS[kind]["total"]}, 0.85)]
+                if c and c[0]:
+                    out["currency"] = doc.found("currency", c[0][1], out["total"]["lines"], c[0][0])
+                    break
+        if "currency" not in out and "total" in out:
+            i = next((a["id"] for cells in _rows(doc) for a, b in zip(cells, cells[1:]) if b["money"] and a["text"].strip() in ("s", "S", "$") and re.search(r"[.,]\d{2}$", arabic(b["text"]).strip())), None)
+            if i is not None:
+                out["currency"] = doc.found("currency", "$", [i], "USD")
         if "currency" not in out:
             c = [currency(x["text"]) for x in doc.lines.values() if amount_like(x["text"])]
             c = [x for x in c if x]
@@ -703,6 +1246,21 @@ def _rest(doc: _Doc, kind: str, out: dict, who: str) -> None:
                 code = max({x[0] for x in c}, key=[x[0] for x in c].count)
                 i, x = next((i, x) for i, x in doc.lines.items() if amount_like(x["text"]) and (currency(x["text"]) or ("",))[0] == code)
                 out["currency"] = doc.found("currency", currency(x["text"])[1], [i], code)
+        if kind == "invoice" and "due_date" not in out:
+            low = _lower(doc, _KEYS["invoice"]["due_date"], lambda t: bool(find_date(t)))
+            if low:
+                _put(out, doc, "due_date", *low)
+        number = "receipt_no" if kind == "receipt" else "invoice_no"
+        if number not in out:                                 # "INV/20250001", without a name
+            i = next((i for i, x in doc.lines.items() if re.fullmatch(r"\W*inv\s?[/#\-.]?\s?[\w/\-]*\d{4,}\W*", x["text"], re.I)), None)
+            if i is not None:
+                _put(out, doc, number, doc.lines[i]["text"], [i])
+        if number not in out and kind == "receipt":
+            for i, x in doc.lines.items():
+                m = re.match(r"^\s*ID\s*#?\s*:\s*(\d{4,})\s*$", arabic(x["text"]))
+                if m:
+                    _put(out, doc, number, m[1], [i])
+                    break
         if kind == "receipt" and "cashier" not in out:
             for i, x in doc.lines.items():
                 if _key(x["text"]) in _KEYS["receipt"]["cashier"]:
@@ -727,7 +1285,13 @@ def _rest(doc: _Doc, kind: str, out: dict, who: str) -> None:
                     break
         if kind == "receipt" and "time" not in out:
             for i, x in doc.lines.items():
-                t = find_time(x["text"])
+                d = find_date(x["text"])
+                m = re.match(r"\s*([01]\d|2[0-3])\.([0-5]\d)\.[0-5]\d\s*$", arabic(x["text"])[d[2]:]) if d else None
+                if m:
+                    _put(out, doc, "time", m[0].strip(), [i], f"{m[1]}:{m[2]}")
+                    break
+                t = find_time(x["text"]) or find_time(re.sub(r"^\D+:", " ", x["text"]))
+                x = x if find_time(x["text"]) else dict(x, text=re.sub(r"^\D+:", " ", x["text"]))
                 if t and re.search(r":", arabic(x["text"])[t[1]: t[2]]):
                     _put(out, doc, "time", x["text"][t[1]: t[2]], [i], t[0])
                     break
@@ -735,12 +1299,19 @@ def _rest(doc: _Doc, kind: str, out: dict, who: str) -> None:
             for b in doc.blocks[:8]:
                 for x in b["lines"]:
                     if phone(x["text"]) and x["id"] not in out.get("buyer_phone", {}).get("lines", []) and not find_date(x["text"]):
-                        _put(out, doc, f"{who}_phone", PHONE.search(arabic(x["text"])).group(0), [x["id"]])
+                        _put(out, doc, f"{who}_phone", phone(x["text"]), [x["id"]])
         return
     title = {"application_form": "form_title", "certificate": "title"}.get(kind)
     if title and titles:
         t = titles[0]["lines"] + (titles[1]["lines"] if kind == "application_form" and len(titles) > 1 and len(titles[0]["lines"]) == 1 else [])
+        more = doc.blocks[doc.blocks.index(titles[0]) + 1] if kind == "application_form" and len(t) == 2 and doc.blocks.index(titles[0]) + 1 < len(doc.blocks) else None
+        if more is not None and more["kind"] == "title" and len(more["lines"]) == 1 and len(more["text"]) <= 30 and re.match(r"[A-Z]", more["text"]) and re.search("[A-Z]{4}", t[-1]["text"]) and t is not more["lines"]:
+            t = t + [x for x in more["lines"] if x not in t]
         _put(out, doc, title, *_joined(t))
+    if kind == "application_form" and title not in out:       # no title found: the line that says what the form is
+        x = next((x for b in doc.blocks[:10] for x in b["lines"] if any(w in x["text"].lower() for w in KINDS[kind][0]) and len(x["text"]) < 70), None)
+        if x:
+            _put(out, doc, title, x["text"], [x["id"]])
     owner = {"application_form": "organisation", "certificate": "issuer", "official_letter": "issuer"}[kind]
     if heads:
         ls = heads[0]["lines"]
@@ -850,9 +1421,9 @@ def checks(f: dict, items: list[dict]) -> list[dict]:
 
 FIELDS = {
     "receipt": ("shop_name", "shop_address", "shop_phone", "receipt_no", "date", "time", "cashier", "subtotal", "discount", "tax", "total", "currency",
-                "total_khr", "payment_method", "received", "change"),
+                "total_khr", "total_usd", "payment_method", "received", "change"),
     "invoice": ("seller_name", "seller_address", "seller_phone", "seller_tax_id", "buyer_name", "buyer_address", "buyer_phone", "invoice_no", "date",
-                "due_date", "subtotal", "discount", "tax", "total", "currency", "total_khr", "payment_terms"),
+                "due_date", "subtotal", "discount", "tax", "total", "currency", "total_khr", "total_usd", "payment_terms"),
     "official_letter": ("issuer", "ref_no", "date", "place", "lunar_date", "recipient", "subject", "references", "attachments", "signer_title",
                         "signer_name", "copies_to"),
     "application_form": ("form_title", "organisation", "form_no", "name_km", "name_latin", "sex", "date_of_birth", "place_of_birth", "nationality",
