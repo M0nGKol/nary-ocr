@@ -233,6 +233,9 @@ def straighten(gray: np.ndarray, poly, pad: float = PAD) -> np.ndarray | None:
 # A photo held askew by more than this many degrees is turned straight before reading (PageReader.level). Below it, the
 # line boxes follow the tilt well enough.
 LEVEL_FROM, LEVEL_LINES = 4.0, 5
+# A picture with text lines lower than this (in pixels, the middle one) is enlarged to twice its size (PageReader.ready).
+# From 14 pixels on it does not help, and on ordinary phone photos it makes the reading worse.
+SMALL_TEXT = 14.0
 
 
 def tilt(quads) -> float:
@@ -254,6 +257,16 @@ def tilt(quads) -> float:
         if half <= 0:
             return a if abs(a) <= 45 else 0.0
     return 0.0
+
+
+def text_height(quads) -> float | None:
+    """The middle height of the text lines, in pixels; None with too few of them to say."""
+    h = []
+    for q in quads:
+        q = order_quad(np.float32(q)) if len(q) == 4 else None
+        if q is not None and np.linalg.norm(q[1] - q[0]) > 2 * np.linalg.norm(q[3] - q[0]):
+            h.append(float(np.linalg.norm(q[3] - q[0])))
+    return float(np.median(h)) if len(h) >= LEVEL_LINES else None
 
 
 # --- result ------------------------------------------------------------------------------------------
@@ -959,6 +972,18 @@ class PageReader:
         im = im.convert("RGB")
         ground = tuple(int(v) for v in np.median(np.asarray(im).reshape(-1, 3), axis=0))
         return im.rotate(a, expand=True, resample=Image.BICUBIC, fillcolor=ground), round(a, 1)
+
+    def ready(self, image, modality: str = "print"):
+        """A photo made ready for reading: turned straight (level) and, when its text is tiny, enlarged. (image, what was
+        done: "" or e.g. "turned 11 degrees, enlarged"). Use the boxes with the returned image."""
+        from PIL import Image
+        im, a = self.level(image, modality)
+        done = [f"turned {abs(a):.0f} degrees"] if a else []
+        h = text_height([q for q, _ in self.detector_for(modality)(to_gray(im))])
+        if h is not None and h < SMALL_TEXT and max(im.size) <= 2000:
+            im = im.convert("RGB").resize((im.width * 2, im.height * 2), Image.LANCZOS)
+            done.append("enlarged")
+        return im, ", ".join(done)
 
     def read(self, image, modality: str = "print", region: tuple[int, int, int, int] | None = None,
              red: str | None = None, layout: bool | None = None, images: str | Path | None = None,

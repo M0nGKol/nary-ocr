@@ -14,7 +14,7 @@ models:
 short_description: Khmer OCR for whole pages and PDFs, runs on CPU
 ---
 
-Demo for [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) v0.5 beta.
+Demo for [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) v0.5.
 Upload a photo, scan or PDF of a Khmer document: Nary finds every text line, puts the lines in reading
 order, reads them and gives each line a confidence. A "Single line" tab reads one cropped line as in v0.1.
 

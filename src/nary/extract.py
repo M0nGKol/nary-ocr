@@ -679,6 +679,8 @@ def _slip(doc: _Doc, names: dict[str, list[str]]) -> tuple[dict, list[dict], lis
                 continue
         wait = None
         m = match(re.sub(r"\(?\d+(?:[.,]\d+)?\s*%\)?", "", arabic(label)), sums, 0.85) if label else None
+        if not m and len(words) > 1 and money:                # "** Moon Cafe **   សរុប   62,000"
+            m = match(words[-1]["text"], {k: v for k, v in sums.items() if k in ("subtotal", "total", "discount")}, 0.95)
         if not m and items and money and 3 <= len(_key(label)) <= 6:          # "ASH", "OTAL": the start or end of the word is lost
             k = _key(label)
             m = next(((f, 0.85) for f in ("total", "received", "change", "subtotal") for n in sums.get(f, []) + (sums.get("payment_method", []) if f == "received" else [])
@@ -1137,7 +1139,9 @@ def extract(page, doc_type: str | None = None) -> dict:
             totals, rows, loose = _slip(doc, names)
             sums = [totals[k]["value"] for k in ("subtotal", "total") if k in totals]
             add = lambda rs: round(sum(r["amount"]["value"] for r in rs if "amount" in r), 2)     # noqa: E731
-            if rows and (not items or len(rows) > len(items) and add(rows) in sums and add(items) not in sums):
+            holds = lambda rs: sum(all(k in r for k in ("qty", "unit_price", "amount")) and abs(r["qty"]["value"] * r["unit_price"]["value"] - r["amount"]["value"]) < 0.006 for r in rs)     # noqa: E731
+            if rows and (not items or add(rows) in sums and add(items) not in sums                          # the table's columns ran into each other
+                         or len(rows) >= len(items) and holds(rows) > holds(items) and add(items) not in sums):
                 items = rows
                 used = {i for r in rows for v in r.values() for i in v["lines"]}
             items = items or _meter(doc, facts)
@@ -1168,6 +1172,8 @@ def extract(page, doc_type: str | None = None) -> dict:
             if set(f["lines"]) & used and name not in ("total", "total_khr", "currency"):
                 continue
             if kind in ("receipt", "invoice") and name in MONEY and name in out:
+                continue
+            if name == "tax" and re.search(r"t[il1]n|7in|number|លេខ|[A-Z]\d{3}[\s-]", f["key"] + " " + f["value"], re.I) and not currency(f["value"]):
                 continue
             value = f["value"]
             if name in LISTS:
@@ -1255,19 +1261,29 @@ def _rest(doc: _Doc, kind: str, out: dict, who: str) -> None:
             i = next((i for i, x in doc.lines.items() if re.fullmatch(r"\W*inv\s?[/#\-.]?\s?[\w/\-]*\d{4,}\W*", x["text"], re.I)), None)
             if i is not None:
                 _put(out, doc, number, doc.lines[i]["text"], [i])
+        if number not in out:
+            for i, x in doc.lines.items():
+                m = re.search(r"(?:វិក្កយប\S{1,4}?|\binv(?:oice)?)\s*(?:no\.?|#)?\s*[:៖ៈ.]?\s*(\$?[A-Z]{0,4}[\dO]{1,8}(?:[-/:][\dA-Z]{1,12})+|[A-Z]{1,4}\d{5,})\s*$", arabic(x["text"]), re.I)
+                if m and sum(c.isdigit() for c in m[1]) >= 4 and not find_date(m[1]):
+                    _put(out, doc, number, re.sub(r"^\$(?=[A-Z])", "S", m[1]), [i])       # "$A01" for SA01
+                    break
         if number not in out and kind == "receipt":
             for i, x in doc.lines.items():
                 m = re.match(r"^\s*ID\s*#?\s*:\s*(\d{4,})\s*$", arabic(x["text"]))
                 if m:
                     _put(out, doc, number, m[1], [i])
                     break
+        if "cashier" in out and re.match(r"\s*(?:លេខ|តុ|table|អតិថិជន|customer|កាលប)", out["cashier"]["text"], re.I):
+            del out["cashier"]
+        if "cashier" in out and (match(out["cashier"]["text"], _COLS, 0.9) or SequenceMatcher(None, _key(out["cashier"]["text"]), _key("លេខតុ")).ratio() > 0.55):
+            del out["cashier"]
         if kind == "receipt" and "cashier" not in out:
             for i, x in doc.lines.items():
                 if _key(x["text"]) in _KEYS["receipt"]["cashier"]:
                     a = doc.boxes[i]
                     under = [(doc.boxes[j][1], j) for j, y in doc.lines.items() if doc.boxes[j][1] > a[1] + 0.5 * (a[3] - a[1])
                              and abs(doc.boxes[j][0] + doc.boxes[j][2] - a[0] - a[2]) < 0.24 * doc.size[0] and len(y["text"].strip()) > 3]
-                    if under and min(under)[0] - a[3] < 0.2 * doc.size[1]:
+                    if under and min(under)[0] - a[3] < 1.5 * (a[3] - a[1]):
                         _put(out, doc, "cashier", doc.lines[min(under)[1]]["text"], [min(under)[1]])
         if kind == "invoice" and "buyer_name" in out:
             k = next((k for k, b in enumerate(doc.blocks) if any(x["id"] in out["buyer_name"]["lines"] for x in b["lines"])

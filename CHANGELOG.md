@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.5.0 (January 2027): named fields of receipts and other documents
+
+The first version of Nary as a document reader: pages, layout, formulas, and the fields of a document as JSON. No new model
+files since v0.3.0b7. **Known limits:** on photos of new Khmer receipts 74% of the fields are right (F1, 19 photos); the goal was
+85%, and it needs a text reader trained on real receipt photos (v0.4, not done). Headings are the weak part of the layout (58.6%).
+
+Since v0.5.0b1:
+
+- Pictures with tiny text (lower than 14 pixels) are enlarged before reading (`PageReader.ready`, with the straightening of
+  askew photos; the command line and the demo do both). Ordinary phone photos are left alone: for them it is worse.
+- When the columns of a receipt's table ran into each other, the rows found by position are used.
+- Numbers such as "វិក្កយបត្រSA01-26/0123" and "Inv: 20231027-A05" are found; a shop's own line beside the total is no goods;
+  a tax number is no tax; the name of another field is no cashier.
+- On the 26 test photos of the Khmer Thermal Receipts set: receipt number 31% to 62%, rows of goods 51% to 59%, quantity
+  22% to 35%, total 88% as before.
+
 ## v0.5.0b1 (January 2027): receipts without a drawn table, your own fields, results you can edit
 
 No new model files. v0.4 (phone photos, damage, handwriting) is skipped for now: the text reader was not retrained, so

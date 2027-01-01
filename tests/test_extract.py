@@ -258,3 +258,15 @@ def test_how_far_a_page_leans():
 
     assert abs(P.tilt([line(40 * k, 11) for k in range(8)]) - 11) < 0.01 and abs(P.tilt([line(40 * k, -6) for k in range(8)]) + 6) < 0.01
     assert P.tilt([line(40 * k, 11) for k in range(3)]) == 0.0          # too few lines to say
+
+
+def test_a_number_stuck_to_its_name_and_a_shop_beside_the_total():
+    f, items = _values(extract(_slip_page([[("Moon Cafe", 200)], [("VAT TIN : E114-123456789", 40)], [("បេឡាករ", 40), ("លេខតុ", 300)], [("វិក្កយបត្រ$A01-26/012345", 300)],
+                                           [("Iced Tea", 40), ("1", 300), ("5,000", 380), ("5,000", 480)], [("** MoonCafe **", 40), ("សរុប", 300), ("5,000៛", 480)], [("សរុបចុងក្រោយ", 300), ("5,000៛", 480)]]), "receipt"))
+    assert f["receipt_no"] == "SA01-26/012345" and f["total"] == 5000 and "tax" not in f and "cashier" not in f
+    assert [i["name"] for i in items] == ["Iced Tea"]
+
+
+def test_the_height_of_the_text():
+    q = [[[0, 40 * k], [200, 40 * k], [200, 40 * k + 11], [0, 40 * k + 11]] for k in range(8)]
+    assert abs(P.text_height(q) - 11) < 0.01 and P.text_height(q[:3]) is None and P.text_height(q) < P.SMALL_TEXT

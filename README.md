@@ -3,13 +3,14 @@
 A small, CPU-first Khmer OCR model trained from scratch, and the first step toward an
 open-source Khmer document AI model.
 
-**Status: v0.5 beta.** Nary reads whole pages and PDFs on a CPU: it finds the text lines, puts
-them in reading order, reads them and gives each line a calibrated confidence. New in the beta, as
-a preview: a layout detector that finds titles, tables, form fields and stamps, and turns the page
+**Status: v0.5.** Nary reads whole pages and PDFs on a CPU: it finds the text lines, puts
+them in reading order, reads them and gives each line a calibrated confidence. As
+previews: a layout detector that finds titles, tables, form fields and stamps, and turns the page
 into structured Markdown. KHOB Level 1 (government letters): 4.26% page CER in reading order; KHOB
-line CER 5.63%. The beta uses the same reader and line detector as v0.2.3, where these were scored.
-Layout: 59.3% mAP@0.5 on 53 real Khmer pages (headings are the weak part), so it stays a beta. Also as previews:
-formulas as LaTeX, and the fields of receipts, invoices, letters, forms and certificates as JSON. Changes:
+line CER 5.63%. v0.5 uses the same reader and line detector as v0.2.3, where these were scored.
+Layout: 59.3% mAP@0.5 on 53 real Khmer pages (headings are the weak part).
+Formulas are given as LaTeX, and the fields of receipts, invoices, letters, forms and certificates as JSON: **on photos of
+new Khmer receipts 74% of the fields are right (F1, 19 photos), so check the values before you use them.** Changes:
 [CHANGELOG.md](CHANGELOG.md). Weights:
 [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (CC BY-NC 4.0).
 Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). Demo:
@@ -45,7 +46,7 @@ nary sign.jpg --modality scene         # or --modality auto: tries print and sce
 nary letter.jpg --region 0,0,1200,400    # only part of the page
 nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
 nary receipt.jpg --layout --format md  # v0.3 beta (preview): headings, tables, key: value fields
-nary receipt.jpg --format fields       # beta: shop, date, goods, total, ... as JSON
+nary receipt.jpg --format fields       # shop, date, goods, total, ... as JSON
 nary lease.jpg --format fields --schema my_fields.json   # your own fields
 nary report.pdf --format md --out out/ --images   # also save pictures and figures in out/images/ and link them
 ```

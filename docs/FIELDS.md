@@ -1,4 +1,4 @@
-# Named fields: a document as JSON (v0.5 beta)
+# Named fields: a document as JSON (v0.5)
 
 ```bash
 nary receipt.jpg --format fields                       # the kind of document is found from the page
@@ -56,7 +56,7 @@ numbers, `currency` KHR, USD or THB, phones digits only, `sex` male or female, l
 | application_form | form_title, organisation, form_no, name_km, name_latin, sex, date_of_birth, place_of_birth, nationality, occupation, education, address, phone, email, purpose, submit_date |
 | certificate | issuer, title, certificate_no, holder_name, holder_name_latin, sex, date_of_birth, program, result, issue_date, place, signer_title, signer_name |
 
-## Scores (v0.5.0b1, 1 Jan 2027, layout_small5, int8 reader)
+## Scores (v0.5.0, 1 Jan 2027, layout_small5, int8 reader)
 
 Right = a text at least 90% the same as the truth; numbers and dates equal.
 
@@ -77,14 +77,24 @@ the 93.** Two times some photos were kept aside from the changes: they went from
 (2 photos), so changes made for one shop help the next one only a little. The answers were written by Claude from the photos
 before the first reading; a person still has to check them. Private details were covered, and one person's certificate was left out.
 
-A photo taken more than 4 degrees askew is turned straight first (`reader.level(image)`; the command line and the demo do it by
-themselves). With 11 of the bills tilted by 5 and by 9 degrees on purpose, the fields were 81.6 and 73.8 without it, 93.4 and 90.0 with it.
+A photo taken more than 4 degrees askew is turned straight first (`reader.ready(image)`; the command line and the demo do it by
+themselves), and a picture with text lower than 14 pixels is enlarged. With 11 of the bills tilted by 5 and by 9 degrees on purpose, the fields were 81.6 and 73.8 without it, 93.4 and 90.0 with it.
+
+The test part of *Khmer Thermal Receipts* (Poch, Den and San, Paragon International University, 2026, CC BY 4.0,
+[Roboflow](https://universe.roboflow.com/khmer-receipt-rkckk/khmer-thermal-receipts-hierarchical-layout-detection)): 26 photos, most of
+two restaurants, 640 pixels wide, and 9 drawn receipts. It marks places, not texts, so this counts values taken from the right place.
+Rules were changed on its validation part, which has the same shops; nothing was trained on it.
+
+| 26 photos | Number of the receipt | Total | Rows of goods found | Quantity |
+|---|---|---|---|---|
+| v0.5.0b1 | 31% | 88% | 51% | 22% |
+| v0.5.0 | 62% | 88% | 59% | 35% |
 
 Real receipt photos in another language, the CORD v2 test part (100 photos from Indonesia, CC BY 4.0; the layout detector was
 trained on its training part, the rules never saw the test part; scored three times).
 The Indonesian names of the totals were added for this test only:
 
-| | rules of v0.3.0b7, same reading | v0.5.0b1 |
+| | rules of v0.3.0b7, same reading | v0.5.0 |
 |---|---|---|
 | Totals, tax, cash, change: F1 | 42.7 | **64.9** |
 | Amount of each item: F1 | 0.8 | **63.6** |

@@ -7,7 +7,7 @@ tags: [ocr, khmer, onnx, cpu, ctc, text-recognition, text-detection, document-ai
 datasets: [Nary-ocr/nary-synth]
 ---
 
-# Nary OCR Small (v0.5 beta: page reader, layout, formulas, named fields as JSON)
+# Nary OCR Small (v0.5: page reader, layout, formulas, named fields as JSON)
 
 A small Khmer OCR model trained from scratch that runs on a laptop CPU. v0.2 reads **whole pages**:
 it finds every text line, puts the lines in reading order, reads them, and gives each line a
@@ -166,7 +166,7 @@ line of its own. Maths inside a sentence or an exam question is not sent to this
 and it does not know Khmer letters or digits: a formula with them keeps its plain text. On 65 drawn pages (most
 of them from the layout training set) it gave LaTeX for 100 of 104 pure formulas and kept the text for all 29 with Khmer.
 
-## Named fields (v0.5 beta)
+## Named fields (v0.5)
 
 Rules on top of the layout (no model): receipt, invoice, official letter, application form, certificate, or your own list of
 fields for any document. Details: [docs/FIELDS.md](https://github.com/M0nGKol/nary-ocr/blob/main/docs/FIELDS.md).

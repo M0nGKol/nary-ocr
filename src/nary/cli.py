@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="with --format fields: the kind of document (default: found from the page)")
     ap.add_argument("--schema", help='with --format fields: a JSON file with your own fields, '
                     '{"fields": {"room": {"names": ["បន្ទប់", "Room"], "type": "text"}}} (docs/FIELDS.md)')
-    ap.add_argument("--no-level", action="store_true", help="do not turn a photo straight that was taken askew (boxes then fit the original)")
+    ap.add_argument("--no-level", action="store_true", help="do not turn a photo straight that was taken askew, nor enlarge tiny text (boxes then fit the original)")
     ap.add_argument("--images", action="store_true",
                     help="save the page's pictures and figures as files in an images/ folder next to the output "
                          "and link them in the Markdown (needs --out, turns --layout on)")
@@ -100,10 +100,10 @@ def main(argv: list[str] | None = None) -> None:
             for page in pr.read_pdf(p, a.pages, a.dpi, a.text_layer, a.modality, images=images, name=p.stem):
                 results.append((f"{p.stem}.p{page.page_number}", page))
         else:
-            img, turned = (p, 0.0) if region or a.no_level else pr.level(p, a.modality)
-            if turned:
-                print(f"{p.name}: taken {abs(turned):.0f} degrees askew, turned straight; the boxes fit the turned image (--no-level: off)", file=sys.stderr)
-            results.append((p.stem, pr.read(img if turned else p, a.modality, region, images=images, name=p.stem)))
+            img, done = (p, "") if region or a.no_level else pr.ready(p, a.modality)
+            if done:
+                print(f"{p.name}: {done} before reading; the boxes fit that image (--no-level: off)", file=sys.stderr)
+            results.append((p.stem, pr.read(img if done else p, a.modality, region, images=images, name=p.stem)))
     if a.out and len(results) == 1 and Path(a.out).suffix:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(render(results[0][1], a.format, a.doc_type, schema) + "\n", encoding="utf-8")
