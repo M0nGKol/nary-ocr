@@ -92,7 +92,8 @@ def page_data(page, rgb: np.ndarray, layout: bool, number: int) -> dict:
     shown = {x["id"] for b in bs for x in b["lines"]}
     shown |= {i for b in bs for q in b.get("pairs", []) for i in (q["key_line"], q["value_line"])}
     away = [x["id"] for x in lines if regions and x["id"] not in shown and not FILLER.match(x["text"] or "")]   # the desk around a photo
-    return {"number": number, "source": page.source, "away": away,
+    facts = page.to_fields() if regions else None
+    return {"number": number, "source": page.source, "away": away, "facts": facts if facts and facts["fields"] else None,
             "paper": paper_box(rgb, [x for x in lines if x["id"] not in away], regions), "width": page.width, "height": page.height,
             "seconds": float(page.seconds or 0.0), "image": _jpeg(rgb, IMAGE_SIDE, 82),
             "lines": lines, "regions": regions, "blocks": bs, "notices": notices, "json": page.to_dict()}

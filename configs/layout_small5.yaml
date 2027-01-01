@@ -1,0 +1,40 @@
+# Run 5 of the layout detector (`layout_small5`): from `layout_small4`, the long run with all data made since 28 Dec:
+# 107 more real pages (contracts, licences, letters), 5,000 rendered pages of the kinds v0.3.0b4 failed on
+# (bills, exam papers, blank forms, plain letters, brochures), and a small share of real forms and receipts in
+# other languages. Started by scripts/gpu_final.py. The dev and test pages are never in here.
+# Page size stays as it was: on the 46 dev pages used for checks, 1152 and 1280 px were no better than 1024.
+defaults:
+  - layout
+  - _self_
+
+run_name: layout_small5
+init_from: Nary-ocr/nary-ocr-ckpt:layout_small4/best.ckpt
+
+model:
+  name: layout_small5
+
+data:
+  sources:                # weight = share of training samples; `val: none` = not used for validation
+    - {name: real, train: layout/real/train/layout.jsonl, val: layout/real/val/layout.jsonl, weight: 0.27}
+    - {name: khmer4, train: layout/rendered/train4_khmer/layout.jsonl, val: layout/rendered/val4_khmer/layout.jsonl, weight: 0.22}
+    - {name: forms, train: layout/rendered/train3_forms/layout.jsonl, val: none, weight: 0.10}
+    - {name: bafco, train: layout/rendered/train4_bafco/layout.jsonl, val: none, weight: 0.07}
+    - {name: cord, train: layout/rendered/train4_cord/layout.jsonl, val: none, weight: 0.03}
+    - {name: rendered2, train: layout/rendered/train2/layout.jsonl, val: none, weight: 0.08}
+    - {name: hand, train: layout/rendered/train3_hand/layout_flat.jsonl, val: none, weight: 0.07}
+    - {name: damage, train: layout/rendered/train3_damage/layout.jsonl, val: none, weight: 0.07}
+    - {name: doclaynet, train: layout/doclaynet/train/layout.jsonl, val: none, weight: 0.09}
+  long_side: [736, 1152]
+  photo: {real: 0.25, khmer4: 0.25, rendered2: 0.25, hand: 0.25, forms: 0.25}
+  scan: 0.25
+  val_pages_per_source: 50  # best.ckpt is chosen on about as many real as rendered pages
+
+optim:
+  lr: 1.0e-3
+  weight_decay: 0.02
+
+schedule:
+  max_steps: 10000
+
+eval:
+  every_n_steps: 1000

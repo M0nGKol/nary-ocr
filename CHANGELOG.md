@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.3.0b7 (January 2027): better layout, formulas as LaTeX, fields as JSON
+
+New model files: `layout/` (replaced) and `formula/` (new). The reader and the line detector are the same as before.
+
+- Layout detector `layout_small5`: 63.3% on the 53 real dev pages over the labels with 10 boxes or more (v0.3.0b4 to
+  b6: 53.2% on the same labels). Table 85.2%, header 76.6%, paragraph 71.8% and footer 70.4% are over the 70% goal;
+  **heading, 58.6%, is not**, so this stays a beta. Captions got worse (40.0% to 32.3%). Trained on one RTX 4090.
+- The labels of 8 of those 53 pages were corrected after the rules for doubtful cases were settled
+  (docs/LABEL_RULES.md). Old and new detectors are compared on the same corrected labels.
+- Formulas (preview): regions the layout calls `formula` are read as LaTeX by a second small reader (8.2M parameters,
+  33 MB, loaded for the first page that has one): `$$ ... $$` in Markdown, `latex` and `latex_confidence` in the JSON.
+  im2latex-100k test formulas: 80.85% read exactly, 2.43% wrong tokens. Only formulas that stand on
+  their own line; maths inside a sentence or an exam question is still read as Unicode text. The formula
+  reader does not know Khmer letters or digits; such lines ("១២ × ៧ = ៨៤") stay text too. `--no-formulas` turns it off.
+- Fields (preview): `page.to_fields()` and `nary receipt.jpg --format fields` give the facts of receipts, invoices,
+  official letters, application forms and certificates as named JSON fields, with the lines each was read from, the
+  goods of a bill, and checks that the sums add up (docs/FIELDS.md). Rules, no model. 89.7% F1 on 220 drawn pages kept
+  aside, but **67% on 11 real pages**, which also helped to write the rules: check the values before you use them.
+- Space: the Data tab shows the named fields, the goods and the formulas.
+
 ## v0.3.0b6 (December 2026): PDFs with broken hidden text, invoices and receipts
 
 No new model files.

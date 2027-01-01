@@ -44,6 +44,10 @@ PHOTO_DETECTOR_REQUIRED, PHOTO_DETECTOR_OPTIONAL = ("detector_photo/detect.onnx"
 # v0.3 beta: the layout detector (nary.layoutdet) in layout/, used only with layout=True (preview)
 LAYOUT_REQUIRED, LAYOUT_OPTIONAL = ("layout/layout.onnx",), ("layout/layout.json",)
 LAYOUT_LONG_SIDE = 1024
+# the formula reader (nary.formula), for the layout's `formula` regions; loaded when a page has one
+FORMULA_REQUIRED = ("formula/formula.json", "formula/encoder.onnx", "formula/step.onnx")
+FORMULA_LEAST = 0.75     # a formula read with less confidence keeps its text lines instead (`latex_unsure`)
+FORMULA_KHMER = 0.85     # the same when its text has Khmer letters or digits, which the formula reader does not know
 PHOTO_MODALITIES = ("scene", "auto")
 # v0.2.2: no photo detector on the Hub yet (detect_photo missed the KHOB Level 2 release bar), so a
 # photo detector is used only when given (`photo_detector=` / `--photo-detector`).
@@ -583,7 +587,7 @@ class Page:
     text_layer: str = ""                               # PDF pages: "used", "partly", "broken" or "" (no text layer)
     # layout=True: {id, label, score, box, order, lines, background}, tables with `cells` and, for ink nothing
     # could be read from, `unread` (boxes), captions with
-    # `caption_of`, saved pictures and figures with `image`
+    # `caption_of`, saved pictures and figures with `image`, formulas with `latex` and `latex_confidence`
     regions: list[dict] = field(default_factory=list)
 
     @property
@@ -600,6 +604,12 @@ class Page:
 
     def to_json(self, indent: int | None = 1) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
+
+    def to_fields(self, doc_type: str | None = None) -> dict:
+        """The facts of the page as named fields, for receipts, invoices, letters, forms and certificates
+        (preview; nary.extract). Needs layout=True."""
+        from .extract import extract
+        return extract(self, doc_type)
 
     def to_text(self) -> str:
         return "\n".join(x["text"] for x in self.ordered() if x["text"])
@@ -677,6 +687,16 @@ def model_paths(model: str | Path | None, detector: str | Path | None, repo: str
     return reader_dir_, det
 
 
+def formula_dir(repo: str = REPO) -> Path | None:
+    """The formula reader's folder from the Hub, or None when the repo has none or there is no network."""
+    try:
+        return _fetch(repo, FORMULA_REQUIRED)[0].parent
+    except Exception as e:
+        if {c.__name__ for c in type(e).__mro__} & {"EntryNotFoundError", "LocalEntryNotFoundError"}:
+            return None
+        raise
+
+
 def photo_detector_path(repo: str = REPO) -> Path | None:
     """The photo detector from the Hub, or None when the repo has none (models before v0.2.2)."""
     try:
@@ -685,6 +705,24 @@ def photo_detector_path(repo: str = REPO) -> Path | None:
         if {c.__name__ for c in type(e).__mro__} & {"EntryNotFoundError", "LocalEntryNotFoundError"}:
             return None
         raise
+
+
+def read_formulas(pr, gray: np.ndarray, regions: list[dict], lines: list[dict]) -> None:
+    """Gives every `formula` region its `latex` (or `latex_unsure`, when the read is not to be trusted) and
+    `latex_confidence`. The formula reader knows no Khmer and makes something up for it ("x² = 4 ឬ ២ × ៤ = ៨"), so
+    a region with Khmer in its text needs a surer read. Not none at all: the line reader sees Khmer in some pure maths."""
+    text = {x["id"]: x["text"] for x in lines}
+    todo = [r for r in regions if r["label"] == "formula" and not r.get("background")]
+    reader = pr.formula_reader() if todo else None
+    for r in todo if reader is not None else ():
+        x0, y0, x1, y1 = r["box"]
+        m = 0.06 * min(x1 - x0, y1 - y0)
+        crop = gray[max(0, int(y0 - m)):int(y1 + m) + 1, max(0, int(x0 - m)):int(x1 + m) + 1]
+        got = reader.read(crop) if min(crop.shape) >= 8 else {"latex": ""}
+        if got["latex"]:
+            least = FORMULA_KHMER if KHMER.search("".join(text.get(i, "") for i in r["lines"])) else FORMULA_LEAST
+            r["latex" if got["confidence"] >= least else "latex_unsure"] = got["latex"]
+            r["latex_confidence"] = got["confidence"]
 
 
 class PageReader:
@@ -696,12 +734,15 @@ class PageReader:
     layout (v0.3 beta, preview): True loads the layout detector from the Hub (layout/), a path uses
     that layout.onnx (or folder). Each page then also gets `regions`, each line its `region`, and
     to_markdown() writes headings, lists, table rows and form fields (nary.structure). The text
-    itself is the same as without layout."""
+    itself is the same as without layout.
+
+    formulas (with layout): regions the layout calls `formula` are read as LaTeX (33 MB more, loaded from the Hub,
+    formula/, for the first page that has one). A path uses that folder, False reads them as plain text."""
 
     def __init__(self, model: str | Path | None = None, detector: str | Path | None = None, threads: int = 0,
                  int8: bool = True, long_side: int = 1024, repo: str = REPO, red: str | None = None,
                  photo_detector: str | Path | None = None, photo_long_side: int = PHOTO_LONG_SIDE,
-                 layout: bool | str | Path = False):
+                 layout: bool | str | Path = False, formulas: bool | str | Path = True):
         from .detect.infer import Detector
         from .infer import Reader
         rdir, det = model_paths(model, detector, repo, int8)
@@ -713,12 +754,26 @@ class PageReader:
         self._make = lambda path: Detector(str(path), photo_long_side, threads=threads or None)
         self._repo = repo
         self.layout = None
+        self.formulas, self._formula = formulas, None
+        self._threads = threads
         if layout:
             from .layoutdet.infer import LayoutDetector
             path = _fetch(repo, LAYOUT_REQUIRED, LAYOUT_OPTIONAL)[0] if layout is True else Path(layout)
             if path.is_dir():
                 path = path / "layout.onnx"
             self.layout = LayoutDetector(str(path), LAYOUT_LONG_SIDE, threads=threads or None)
+
+    def formula_reader(self):
+        """The formula reader, loaded on first use; None when it is switched off or the Hub has none."""
+        on = getattr(self, "formulas", False)
+        if on and self._formula is None:
+            folder = formula_dir(self._repo) if on is True else Path(on)
+            if folder is None:
+                self.formulas = False
+                return None
+            from .formula.infer import FormulaReader
+            self._formula = FormulaReader(folder, threads=self._threads)
+        return self._formula if on else None
 
     def detector_for(self, modality: str):
         """The detector used for this modality (loads the photo detector on first use)."""
@@ -827,6 +882,7 @@ class PageReader:
                     if left:
                         r["unread"] = left           # ink in cells without text: handwriting, mostly
             link_captions(lines, regions)
+            read_formulas(self, full, regions, lines)
             if images is not None:
                 save_images(image, regions, images, name)
         return Page(width=W, height=H, lines=lines, regions=regions, seconds=round(time.perf_counter() - t0, 3))

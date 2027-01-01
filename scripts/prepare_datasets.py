@@ -433,6 +433,48 @@ def read_local_chunk(ch: Chunk, columns: list[str] | None) -> list[dict]:
     return pq.ParquetFile(ch.path).read_row_group(ch.rg, columns=columns).to_pylist()
 
 
+HARD_PAGES = Path(os.environ.get("NARY_HARD_PAGES", Path.home() / "Downloads" / "nary-datasets"))
+
+
+def _page_chunks(folder: str, size: int = 40):
+    """A rendered page set (labels.jsonl + images/) in SET/val and SET/train; one row = one page, its lines are cut
+    out as the page reader does. val comes first, so a cap on the training lines cannot cut it off."""
+    def chunks():
+        out = []
+        for split in ("val", "train"):
+            p = HARD_PAGES / folder / split / "labels.jsonl"
+            if not p.exists():
+                raise SystemExit(f"{p} not found: set NARY_HARD_PAGES to the folder that holds {folder}")
+            n = sum(1 for _ in open(p, encoding="utf-8"))
+            out += [Chunk(str(p), min(size, n - i), meta={"split": split, "start": i}) for i in range(0, n, size)]
+        return out
+    return chunks
+
+
+def read_pages(ch: Chunk, columns=None) -> list[dict]:
+    from itertools import islice
+    root = str(Path(ch.path).parent)
+    with open(ch.path, encoding="utf-8") as f:
+        return [{"row": s, "root": root} for s in islice(f, ch.meta["start"], ch.meta["start"] + ch.n)]
+
+
+def page_lines(hand: bool):
+    """Lines of a rendered page; hand: only the handwritten ones. `ignore` lines (unreadable, struck out) are dropped."""
+    def lines(row, meta, ctx):
+        page = json.loads(row["row"])
+        img, out = Image.open(Path(row["root"]) / page["image"]).convert("L"), []
+        for ln in page["lines"]:
+            if hand and not ln.get("hand"):
+                continue
+            lid = f"{meta['split']}/{page['key']}:{ln['id']}"
+            if ln.get("ignore"):
+                out.append(Line(lid, ln.get("text") or "", meta["split"], drop="not readable (ignore)")); continue
+            crop, why = crop_quad(img, ln["polygon"])
+            out.append(Line(lid, ln["text"], meta["split"], image=crop, drop=why))
+        return out
+    return lines
+
+
 def _pq(repo, pattern, **meta):
     return lambda: parquet_chunks(repo, hub_files(repo, pattern), **meta)
 
@@ -453,6 +495,11 @@ SOURCES = {
                             read=lambda ch, cols: read_tar(ch), cap_copies=20),
     "nary_math": Source("Nary-ocr/nary-math", "print", _rendered_chunks("Nary-ocr/nary-math"), nary_synth_lines,
                         read=lambda ch, cols: read_tar(ch), cap_copies=20),
+    # Retrain E (v0.4): lines of damaged pages and handwritten fill-ins, cut from page sets 1 and 2 of khmer-renderer
+    "nary_damage": Source("khmer-renderer damage.py (local pages)", "print", _page_chunks("1-damaged-pages"), page_lines(False),
+                          read=read_pages, max_lines=110_000, cap_copies=20),
+    "nary_hand": Source("khmer-renderer handfill.py (local pages)", "handwriting", _page_chunks("2-handwritten-fill-ins"),
+                        page_lines(True), read=read_pages, cap_copies=30),
     "khmersynthetic1m": Source("SoyVitou/KhmerSynthetic1M", "print", _pq("SoyVitou/KhmerSynthetic1M", r"data/train-.*\.parquet"),
                                line_rows("label", id_fn=lambda r, m: str(r["id"]),
                                          split_fn=lambda m, r: "val" if stable_val(str(r["id"]), 2) else "train")),
@@ -497,7 +544,7 @@ EXCLUDED = {
 }
 
 
-SYNTHETIC = ("chanrith", "nary_synth", "nary_leaders", "nary_leaders2", "nary_math", "khmersynthetic1m", "newspaper", "kimkosal", "lazygreed", "sokheng",
+SYNTHETIC = ("chanrith", "nary_synth", "nary_leaders", "nary_leaders2", "nary_math", "nary_damage", "nary_hand", "khmersynthetic1m", "newspaper", "kimkosal", "lazygreed", "sokheng",
              "soyvitou_printed")
 for _k in SYNTHETIC:
     SOURCES[_k].text_leak = False

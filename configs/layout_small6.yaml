@@ -1,0 +1,35 @@
+# Run 6 of the layout detector (`layout_small6`): the short last run from `layout_small5`, almost half real pages.
+# Run 3 (`layout_small4`) had the same recipe and lost table and form scores, so forms keep a larger share here.
+defaults:
+  - layout_small5
+  - _self_
+
+run_name: layout_small6
+init_from: Nary-ocr/nary-ocr-ckpt:layout_small5/best.ckpt
+
+model:
+  name: layout_small6
+
+data:
+  sources:
+    - {name: real, train: layout/real/train/layout.jsonl, val: layout/real/val/layout.jsonl, weight: 0.45}
+    - {name: khmer4, train: layout/rendered/train4_khmer/layout.jsonl, val: layout/rendered/val4_khmer/layout.jsonl, weight: 0.16}
+    - {name: forms, train: layout/rendered/train3_forms/layout.jsonl, val: none, weight: 0.11}
+    - {name: bafco, train: layout/rendered/train4_bafco/layout.jsonl, val: none, weight: 0.07}
+    - {name: cord, train: layout/rendered/train4_cord/layout.jsonl, val: none, weight: 0.02}
+    - {name: rendered2, train: layout/rendered/train2/layout.jsonl, val: none, weight: 0.05}
+    - {name: hand, train: layout/rendered/train3_hand/layout_flat.jsonl, val: none, weight: 0.05}
+    - {name: damage, train: layout/rendered/train3_damage/layout.jsonl, val: none, weight: 0.04}
+    - {name: doclaynet, train: layout/doclaynet/train/layout.jsonl, val: none, weight: 0.05}
+
+optim:
+  lr: 4.0e-4
+
+schedule:
+  max_steps: 3000
+
+eval:
+  every_n_steps: 500
+
+checkpoint:
+  every_minutes: 10

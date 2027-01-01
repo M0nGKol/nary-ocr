@@ -7,15 +7,16 @@ tags: [ocr, khmer, onnx, cpu, ctc, text-recognition, text-detection, document-ai
 datasets: [Nary-ocr/nary-synth]
 ---
 
-# Nary OCR Small (v0.3.0 beta: page reader + layout preview)
+# Nary OCR Small (v0.3.0 beta: page reader + layout, formulas and fields as previews)
 
 A small Khmer OCR model trained from scratch that runs on a laptop CPU. v0.2 reads **whole pages**:
 it finds every text line, puts the lines in reading order, reads them, and gives each line a
 calibrated confidence. v0.1 read single cropped lines only. v0.2.3 adds a reader that reads maths
 symbols (x², H₂O, ①, ±, ≤, →, Greek letters) and gives better-calibrated confidence. **v0.3.0 beta
 adds a layout detector as a preview** (`layout/`): regions such as titles, tables and form fields, and
-structured Markdown. On 53 real Khmer pages it reaches 49.1% mAP@0.5 (see below), so it stays a beta; the
-reader and line detector are v0.2.3's.
+structured Markdown. On 53 real Khmer pages it reaches 59.3% mAP@0.5 (see below), so it stays a beta. v0.3.0b7 also adds
+two previews: a formula reader (`formula/`, LaTeX) and named fields of receipts, invoices, letters, forms and
+certificates as JSON. The reader and line detector are v0.2.3's.
 
 - **Pages:** KHOB Level 1 (government letters) **4.26% page CER** in reading order, 96.5% of lines found;
   KhmerEduDoc test_setB 6.02%, test_setA 14.49%.
@@ -35,6 +36,7 @@ nary report.pdf --pages 1-3 --format json --out results/
 nary sign.jpg --modality scene               # print | scene | handwriting
 nary line.png --lines                        # one cropped line per image (the v0.1 mode)
 nary receipt.jpg --layout --format md        # v0.3 beta: headings, tables, key: value fields (preview)
+nary receipt.jpg --format fields             # v0.3.0b7: shop, date, goods, total, ... as JSON (preview)
 ```
 
 ```python
@@ -45,6 +47,7 @@ for line in page.lines:                      # {id, polygon, text, confidence, u
     print(round(line["confidence"], 2), line["text"])
 pages = nary.read_pdf("report.pdf")          # the PDF's own text is used where it is right
 page = nary.read_page("receipt.jpg", layout=True)   # v0.3 beta: page.regions, structured to_markdown()
+page.to_fields()                             # v0.3.0b7: named fields, each with the lines it was read from
 ```
 
 ## What it does
@@ -133,17 +136,46 @@ measured for v0.2.0, the v0.2.3 reader is 1% larger):
 
 `layout/layout.onnx` (2.5M parameters, 9.8 MB): CenterNet-style (heat, size and offset maps at stride
 4) on the line detector's backbone, 17 labels, about 0.15 s per A4 page on 2 CPU threads. Used only
-with `layout=True`. New in v0.3.0b4. Scores (mAP@0.5, the mean AP over labels present):
+with `layout=True`. New detector in v0.3.0b7. Scores (mAP@0.5, the mean AP over labels present):
 
 | Validation set | Pages | mAP@0.5 | Notes |
 |---|---|---|---|
-| **Real Khmer pages**, labels checked by hand | 53 | **49.1%** | the detector of v0.3.0b1 to b3 had 24.0% |
+| **Real Khmer pages**, labels checked by hand | 53 | **59.3%** | v0.3.0b4 to b6: 49.9% on the same labels |
 
-AP@0.5 per label on the real pages: stamp 95.8, table 83.5, footer 70.0, list item 69.5, paragraph 65.4,
-picture 61.7, header 60.7, ornament 52.4, heading 51.4, figure 39.6, caption 36.3, title 34.9, form key 28.7,
-form value 22.4, signature 13.1, footnote 0.0 (one box only). The best of several training runs was chosen on these pages, so
-the number is a little kind; 40 other pages stay locked and are scored once, for v0.3.0. The goal for
-v0.3.0 is 60% over the labels with 10 boxes or more, where this detector has 52.4%.
+AP@0.5 per label on the real pages: stamp 91.0, table 85.2, header 76.6, list item 73.6, paragraph 71.8, footer 70.4,
+form key 70.0, picture 64.7, form value 61.0, heading 58.6, ornament 52.9, title 52.6, figure 50.6, signature 37.8,
+caption 32.3, footnote 0.0 (one box only). The better of two training runs was chosen on these pages, and the labels of 8
+pages were corrected before scoring (old and new detectors on the same labels), so the number is a little kind; 40 other
+pages stay locked and are scored once, for v0.3.0. The goals for v0.3.0 are 60% over the labels with 10 boxes or more
+(this detector: 63.3%) and 70% each for paragraph, heading, table, header and footer: heading misses it.
+
+## Formula reader (v0.3.0b7, preview)
+
+`formula/` (8.2M parameters, 33 MB ONNX): a small convolution and attention encoder with a 4-layer decoder that writes
+LaTeX. Used with `layout=True` for regions labelled `formula`, loaded for the first page that has one.
+
+| Set | Formulas | Read exactly | Wrong tokens |
+|---|---|---|---|
+| im2latex-100k test (random 2,000, scored once) | 2,000 | 80.85% | 2.43% |
+| Drawn school formulas, a font not seen in training | 500 | 91.4% | 2.66% |
+
+`latex_confidence` does not find single wrong symbols: 99% of the im2latex formulas have 0.9 or more, and 82% of those are
+exactly right. Check a formula before you use it. Both sets are drawn by a computer. There is no score on real Khmer pages yet: none of the 53 dev pages has a formula on a
+line of its own. Maths inside a sentence or an exam question is not sent to this reader,
+and it does not know Khmer letters or digits: a formula with them keeps its plain text. On 65 drawn pages (most
+of them from the layout training set) it gave LaTeX for 100 of 104 pure formulas and kept the text for all 29 with Khmer.
+
+## Named fields (v0.3.0b7, preview)
+
+Rules on top of the layout (no model): receipt, invoice, official letter, application form, certificate.
+
+| Set | Pages | Fields: precision / recall / F1 | Goods of a bill: F1 |
+|---|---|---|---|
+| Drawn pages kept aside while writing the rules | 220 | 94.9 / 85.0 / 89.7% | 75.2% |
+| **Real pages** (also used to write the rules) | 11 | **75.0 / 61.0 / 67.3%** | 0% (6 rows on 2 bills) |
+
+A text value counts as right when it is at least 90% the same as the truth, numbers and dates only when equal. 11 pages
+are too few for a firm number. Check the values before you use them, amounts above all.
 
 ## Model
 
@@ -174,9 +206,11 @@ worksheet and symbol lines (STIX Two and DejaVu fonts for the symbols).
 Detector: Nary's own rendered pages (khmer-renderer) and Darayut/khmer-textline-dataset v1 and v2 (MIT).
 
 Layout detector (v0.3 beta): DocLayNet v1.2 (IBM, CDLA-Permissive-1.0; every third training page), Nary's own
-rendered Khmer pages with region labels (27,000; the renderer code is private), and 294 real pages from
-[Open Development Cambodia](https://data.opendevelopmentcambodia.net) (CC BY and CC BY-SA; 256 for training, 38
-for validation), with region labels drafted by an AI model and checked by hand. The pages are not redistributed.
+rendered Khmer pages with region labels (the renderer code is private), BaFCo (Bangladeshi forms, CC BY-NC 4.0),
+CORD v2 (receipts, CC BY 4.0), and 401 real pages from
+[Open Development Cambodia](https://data.opendevelopmentcambodia.net) (CC BY and CC BY-SA), with region labels drafted by an AI model and checked by hand. The pages are not redistributed.
+
+Formula reader: im2latex-100k (CC0-1.0), the same formulas drawn again in other fonts, and random school formulas.
 
 Test sets, never used for training or for choosing settings: KHOB (EKYC Solutions with Prudential
 Life Assurance Cambodia and Paragon International University) and KhmerEduDoc test_setA/test_setB.
@@ -197,10 +231,10 @@ wild_khmer, and to every dataset author listed above.
 - Night photos (13% line CER) and free handwriting (Thareah, 23%) are still the reader's weakest areas.
 - **Tables** come out as rows of cells in reading order without `layout`. With `layout=True` (beta)
   tables get real cells from their drawn lines or column gaps, with merged cells. Digits under a stamp can
-  still be read wrongly with high confidence. The layout detector misses most signatures and form fields, and
+  still be read wrongly with high confidence. The layout detector misses many signatures and captions, and
   can miss a table, above all in photos.
-- **Maths:** symbols are read as Unicode (x², H₂O, ①, ±, ≤, →); the layout of formulas (fractions,
-  roots over several characters, matrices) is not. LaTeX output is planned with document parsing.
+- **Maths:** symbols are read as Unicode (x², H₂O, ①, ±, ≤, →); with
+  `layout=True` a formula on a line of its own is read as LaTeX (preview). Fractions and roots inside a sentence are not.
 - **Legacy-font PDFs** are read from the image; converting Limon/ABC text layers is planned.
 - **Handwriting** on whole pages is untested; single handwritten lines work (see the line results).
 - Confidence was fitted on dev pages: it is reliable for printed pages, rougher for photos (216

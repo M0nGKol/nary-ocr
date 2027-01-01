@@ -302,3 +302,32 @@ The two totals differ only by `footnote`, which has a single box on these pages.
 
 The real training pages are nearly all government documents, and only two have form fields, so the last run lost
 some of them again. Next: real forms, receipts, school pages and signed letters, and better rendered signatures.
+
+## The detector of v0.3.0b7 (`layout_small5`)
+
+Two runs on a rented RTX 4090 (1 Jan 2027), both from `layout_small4`, with 107 more real pages, 5,000 rendered pages
+of the kinds v0.3.0b4 failed on (bills, exam papers, blank forms, plain letters, brochures) and a small share of real
+forms (BaFCo) and receipts (CORD). `layout_small6` is a short second run with more weight on real pages: no better.
+Averaging the weights of both is no better either.
+
+Scored on the 53 real dev pages after their labels were brought in line with docs/LABEL_RULES.md (8 pages changed), so
+`small4` has other numbers here than in the table above:
+
+| Label | `small4` | **`small5`** | `small6` | Goal |
+|---|---|---|---|---|
+| paragraph | 64.0 | 71.8 | 68.6 | 70 |
+| heading | 55.4 | **58.6** | 58.1 | 70 |
+| table | 83.5 | 85.2 | 93.3 | 70 |
+| header | 65.6 | 76.6 | 75.4 | 70 |
+| footer | 70.0 | 70.4 | 68.1 | 70 |
+| title | 36.3 | 52.6 | | |
+| list_item | 69.4 | 73.6 | | |
+| form_key | 29.1 | 70.0 | | |
+| form_value | 22.4 | 61.0 | | |
+| signature | 13.1 | 37.8 | | |
+| caption | 40.0 | 32.3 | 30.2 | |
+| all labels present | 49.9 | 59.3 | | |
+| labels with 10 boxes or more (the goal is set on this one) | 53.2 | **63.3** | 62.1 | 60 |
+
+The total is over its goal and heading is not, so v0.3.0 stays a beta. The detector finds 99% on rendered pages of the
+kinds it was trained on: more of those will not help, new real pages with headings, captions and signatures will.

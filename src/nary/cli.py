@@ -6,6 +6,7 @@
     nary sign.jpg --modality scene         # photos of signs and streets
     nary page.jpg --region 0,0,1200,400    # only that part of the page (x0,y0,x1,y1)
     nary report.pdf --format md --out out/ --images      # also save its pictures and figures in out/images/
+    nary receipt.jpg --format fields       # preview: shop, date, total, ... as JSON (receipts, invoices, letters, forms, certificates)
     nary line1.png line2.png --lines       # inputs are single cropped lines (the v0.1 behaviour)
 
 Models come from the Hub (Nary-ocr/nary-ocr-small) on first use unless --model / --detector are
@@ -21,10 +22,12 @@ from pathlib import Path
 
 LINE_ROTATE = 1.2      # --lines: a crop this much taller than wide is also read turned 90 degrees
 
-EXT = {"text": "txt", "md": "md", "json": "json"}
+EXT = {"text": "txt", "md": "md", "json": "json", "fields": "fields.json"}
 
 
-def render(page, fmt: str) -> str:
+def render(page, fmt: str, doc_type: str | None = None) -> str:
+    if fmt == "fields":
+        return json.dumps(page.to_fields(doc_type), ensure_ascii=False, indent=1)
     return page.to_json() if fmt == "json" else page.to_markdown() if fmt == "md" else page.to_text()
 
 
@@ -53,6 +56,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--layout", nargs="?", const=True, default=False, metavar="ONNX",
                     help="v0.3 beta (preview): also find layout regions (title, table, form fields, ...) and "
                          "write structured Markdown; optionally a layout.onnx (default: from the Hub)")
+    ap.add_argument("--formulas", metavar="FOLDER", help="with --layout: the formula reader's folder (default: from the Hub)")
+    ap.add_argument("--no-formulas", action="store_true", help="with --layout: read formulas as plain text")
+    ap.add_argument("--doc-type", choices=["receipt", "invoice", "official_letter", "application_form", "certificate", "other"],
+                    help="with --format fields: the kind of document (default: found from the page)")
     ap.add_argument("--images", action="store_true",
                     help="save the page's pictures and figures as files in an images/ folder next to the output "
                          "and link them in the Markdown (needs --out, turns --layout on)")
@@ -71,7 +78,8 @@ def main(argv: list[str] | None = None) -> None:
 
     from .page import PageReader
     pr = PageReader(a.model, a.detector, threads=a.threads, int8=not a.fp32, red=a.red,
-                    photo_detector=a.photo_detector, layout=a.layout or a.images)
+                    photo_detector=a.photo_detector, layout=a.layout or a.images or a.format == "fields",
+                    formulas=False if a.no_formulas else a.formulas or True)
     region = tuple(float(v) for v in a.region.split(",")) if a.region else None
     if region is not None and len(region) != 4:
         ap.error("--region needs four numbers: x0,y0,x1,y1")
@@ -89,21 +97,22 @@ def main(argv: list[str] | None = None) -> None:
             results.append((p.stem, pr.read(p, a.modality, region, images=images, name=p.stem)))
     if a.out and len(results) == 1 and Path(a.out).suffix:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(render(results[0][1], a.format) + "\n", encoding="utf-8")
+        Path(a.out).write_text(render(results[0][1], a.format, a.doc_type) + "\n", encoding="utf-8")
         print(f"-> {a.out}", file=sys.stderr)
     elif a.out:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
         for name, page in results:
-            (out / f"{name}.{EXT[a.format]}").write_text(render(page, a.format) + "\n", encoding="utf-8")
+            (out / f"{name}.{EXT[a.format]}").write_text(render(page, a.format, a.doc_type) + "\n", encoding="utf-8")
         print(f"{len(results)} result(s) -> {out}/", file=sys.stderr)
-    elif a.format == "json" and len(results) > 1:
-        print(json.dumps({name: page.to_dict() for name, page in results}, ensure_ascii=False, indent=1))
+    elif a.format in ("json", "fields") and len(results) > 1:
+        print(json.dumps({name: page.to_dict() if a.format == "json" else page.to_fields(a.doc_type) for name, page in results},
+                         ensure_ascii=False, indent=1))
     else:
         for k, (name, page) in enumerate(results):
             if len(results) > 1:
                 print(("\n" if k else "") + f"==> {name} <==")
-            print(render(page, a.format))
+            print(render(page, a.format, a.doc_type))
 
 
 if __name__ == "__main__":

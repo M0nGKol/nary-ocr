@@ -31,6 +31,10 @@ LAYOUT_DIR="${LAYOUT:-}"          # set LAYOUT=<onnx folder> to upload a layout 
 if [ -n "$LAYOUT_DIR" ]; then
   for f in layout.onnx layout.json; do [ -f "$LAYOUT_DIR/$f" ] || { echo "$LAYOUT_DIR/$f missing"; exit 1; }; done
 fi
+FORMULA_DIR="${FORMULA:-}"        # set FORMULA=<onnx folder> to upload a formula reader as formula/
+if [ -n "$FORMULA_DIR" ]; then
+  for f in formula.json encoder.onnx step.onnx; do [ -f "$FORMULA_DIR/$f" ] || { echo "$FORMULA_DIR/$f missing"; exit 1; }; done
+fi
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first (git status is not clean)"; exit 1; }
 if grep -rIlE "hf_[A-Za-z0-9]{30,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}" \
      --exclude-dir=.git --exclude-dir=.venv --exclude-dir=data --exclude-dir=outputs . ; then
@@ -74,6 +78,10 @@ fi
 if [ -n "$LAYOUT_DIR" ]; then
   hf upload "$MODEL" "$LAYOUT_DIR" layout --include layout.onnx --include layout.json \
     --commit-message "Layout detector for $TAG"
+fi
+if [ -n "$FORMULA_DIR" ]; then
+  hf upload "$MODEL" "$FORMULA_DIR" formula --include formula.json --include encoder.onnx --include step.onnx \
+    --commit-message "Formula reader for $TAG"
 fi
 hf upload "$SPACE" space . --repo-type space --commit-message "Nary $TAG"
 

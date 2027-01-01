@@ -516,7 +516,7 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
     info = {r["id"]: r for r in regions}
     us = units(lines, regions)
     us = [(label, [x for x in members if x["id"] not in pairs], rid) for label, members, rid in us]
-    us = [(label, members, rid) for label, members, rid in us if members or label in PLACEHOLDER]
+    us = [(label, members, rid) for label, members, rid in us if members or label in PLACEHOLDER or rid is not None and info[rid].get("latex")]
 
     def pair(k: dict, v: dict | None, colon: bool) -> dict:
         vt = (VALUE_START.sub("", v["text"]) if colon else v["text"]) if v else ""
@@ -545,6 +545,10 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
         if rid is not None and info[rid].get("image"):
             out.append({"kind": "image", "label": label, "region": rid, "image": info[rid]["image"],
                         "lines": [_ln(x) for x in members if any(c.isalnum() for c in x["text"])]})
+            k += 1
+            continue
+        if label == "formula" and rid is not None and info[rid].get("latex"):      # read by the formula reader
+            out.append({"kind": "formula", "region": rid, "lines": [_ln(x) for x in members], "latex": info[rid]["latex"]})
             k += 1
             continue
         if not members:
@@ -581,7 +585,7 @@ def blocks(lines: list[dict], regions: list[dict]) -> list[dict]:
 
 def markdown_of(bs: list[dict]) -> str:
     """Markdown for blocks(): title `#`, heading `##`, list items `-`, tables as Markdown tables,
-    form fields `**key** value` ("Key : value" lines as `**Key:** value`), captions and footnotes
+    formulas `$$ latex $$`, form fields `**key** value` ("Key : value" lines as `**Key:** value`), captions and footnotes
     in italics, pictures as placeholders."""
     out: list[str] = []
     for b in bs:
@@ -606,6 +610,8 @@ def markdown_of(bs: list[dict]) -> str:
                                   for p in b["pairs"]))
         elif kind in ("caption", "footnote"):
             out.append(f"*{one}*")
+        elif kind == "formula" and b.get("latex"):
+            out.append(f"$$\n{b['latex']}\n$$")
         else:
             out.append("\n".join(x["text"] for x in b["lines"]))
     return "\n\n".join(out)

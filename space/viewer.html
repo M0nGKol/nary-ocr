@@ -90,6 +90,7 @@ button.w{padding:0 2px;margin:0;border-radius:3px;display:inline}
 .box th,.box td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
 .box thead th{font-size:13px;color:var(--muted);font-weight:600}.box tbody th{font-weight:500;color:var(--muted);width:40%}.box tr:last-child>*{border-bottom:none}
 .box .low{color:#1C1B19;border-radius:3px;padding:1px 4px}
+.warn{margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#FDE68A;color:#1C1B19;font-size:14px}.box code{font:14px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
 .sub{display:flex;align-items:center;justify-content:space-between;margin:2px 0 8px}.sub h4{margin:0;font-size:14px}
 .tr{width:100%;text-align:left;border:none;background:transparent;display:flex;gap:12px;align-items:baseline;padding:6px 8px;border-radius:6px;font-size:15px;line-height:1.7}
 .tr:hover{background:var(--soft)}.tr .k{flex:0 0 26px;color:var(--muted);font-size:12px}.tr .v{flex:1}.tr .c{font-size:12px;font-weight:600}
@@ -147,7 +148,8 @@ const done = {};                                   // "page:line" -> checked by 
 D.pages.forEach((p, n) => { p.n = n; p.by = {}; p.lines.forEach((l) => { p.by[l.id] = l; }); p.reg = {}; p.regions.forEach((r) => { p.reg[r.id] = r; }); });
 
 const rlabel = (p, l) => l.region == null || !p.reg[l.region] ? null : p.reg[l.region].label;
-const hiddenLine = (p, l) => CUT.includes(rlabel(p, l)) || p.away.includes(l.id);
+const isTex = (p, l) => l.region != null && p.reg[l.region] && p.reg[l.region].latex;       // a formula is shown as its picture, its LaTeX is under Data
+const hiddenLine = (p, l) => isTex(p, l) || CUT.includes(rlabel(p, l)) || p.away.includes(l.id);
 const isLow = (p, l) => l.confidence != null && l.confidence < THR && !done[p.n + ':' + l.id] && !FILLER.test(l.text) && !hiddenLine(p, l);
 const isInk = (p, l) => isLow(p, l) && l.confidence < 0.5;   // most likely misread: its picture says more than the text
 const open = (p) => p.lines.filter((l) => isLow(p, l));
@@ -298,7 +300,7 @@ function paper(){
   inks(p, sheet, s);
   U.forEach((u) => { const c = crop(p, u.box, []); c.className = 'over'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Writing that could not be read, cut from your page'); c.style.cssText = at(u.at); sheet.append(c); });
   p.regions.forEach((r) => {
-    if (r.background || !(PICTURES.concat(OVER, 'ornament').includes(r.label))) return;
+    if (r.background || !(r.latex || PICTURES.concat(OVER, 'ornament').includes(r.label))) return;
     const over = !PICTURES.includes(r.label), c = crop(p, r.box, OVER.includes(r.label) ? typed : over ? [] : null);
     c.setAttribute('role', 'img'); c.setAttribute('aria-label', r.label + ', cut from your page'); if (over) c.className = 'over';
     c.style.cssText = at(R[r.id]); over ? sheet.append(c) : sheet.prepend(c);
@@ -330,6 +332,7 @@ function flow(){                                   // a phone: the same document
     if (b.kind === 'table') return `<div class="tw"><table data-t="${b.region}">${b.grid.map((r, i) => `<tr>${r.filter((c) => !c.covered).map((c) => tdOpen(c, i === 0) + cellHTML(p, c) + '</td>').join('')}</tr>`).join('')}</table></div>`;
     if ((b.kind === 'placeholder' || PICTURES.includes(b.label)) && p.reg[b.region]) { pics.push(p.reg[b.region]); return '<i data-pic></i>'; }
     if (b.label === 'ornament') return '';
+    if (b.kind === 'formula' && p.reg[b.region]) { pics.push(p.reg[b.region]); return '<i data-pic></i>'; }
     return `<p>${one(b, ' ')}</p>`;
   }).join('') || '<p>No text found on this page.</p>';
   inks(p, e, 0);
@@ -354,12 +357,24 @@ const low1 = (c) => c != null && c < THR ? ' class="low"' : '';
 function fieldsOf(){ const o = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'fields' && b.pairs.forEach((q) => o.push([q.key, q.value, p.number, p, q])))); return o; }
 function tablesOf(){ const o = []; D.pages.forEach((p) => p.blocks.forEach((b) => b.kind === 'table' && b.grid.length && o.push({p, grid: b.grid}))); return o; }
 const doubt = (p, ids) => (ids || []).some((i) => p.by[i] && isLow(p, p.by[i]));
+const KINDS = {receipt: 'Receipt', invoice: 'Invoice', official_letter: 'Official letter', application_form: 'Application form', certificate: 'Certificate'};
+const named = (k) => k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()).replace(/khr$/, 'in riel');
+const say = (v) => Array.isArray(v) ? v.join('\n') : typeof v === 'number' ? v.toLocaleString('en-US', {maximumFractionDigits: 4}) : String(v);
+function factsHTML(p, many){                       // what the page says, by name: shop, date, total, ...
+  const f = p.facts; if (!f) return '';
+  const cell = (x) => x ? `<span${doubt(p, x.lines) ? ' class="low"' : ''}>${esc(say(x.value)).replace(/\n/g, '<br>')}</span>` : '', bad = f.checks.filter((c) => !c.ok);
+  const cols = [...new Set(f.items.flatMap((i) => Object.keys(i)))].sort((a, b) => ['no', 'name', 'qty', 'unit', 'unit_price', 'amount'].indexOf(a) - ['no', 'name', 'qty', 'unit', 'unit_price', 'amount'].indexOf(b));
+  return `<div class="sub"><h4>${KINDS[f.doc_type] || 'Document'}${many ? `, page ${p.number}` : ''}</h4><button class="btn" data-facts="${p.n}">.json</button></div>` +
+    (bad.length ? `<p class="warn">The numbers do not add up, so one is likely misread or missing: ${bad.map((c) => esc(c.check)).join('; ')}.</p>` : '') +
+    `<div class="box"><table><tbody>${Object.entries(f.fields).map(([k, x]) => `<tr><th scope="row">${esc(named(k))}</th><td>${cell(x)}</td></tr>`).join('')}</tbody></table></div>` +
+    (f.items.length ? `<div class="box"><table><thead><tr>${cols.map((c) => `<th scope="col">${esc(named(c))}</th>`).join('')}</tr></thead><tbody>${f.items.map((i) => `<tr>${cols.map((c) => `<td>${cell(i[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '');
+}
 function data(){
-  const F = fieldsOf(), T = tablesOf(), many = D.pages.length > 1;
-  return `<div class="plain">` + (F.length ? `<div class="sub"><h4>Fields</h4><button class="btn" data-dl="csv">.csv</button></div><div class="box"><table><thead><tr><th scope="col">Field</th><th scope="col">Value</th>${many ? '<th scope="col">Page</th>' : ''}</tr></thead><tbody>` +
+  const F = fieldsOf(), T = tablesOf(), many = D.pages.length > 1, M = D.pages.flatMap((p) => p.blocks.filter((b) => b.kind === 'formula' && b.latex).map((b) => b.latex)), facts = D.pages.map((p) => factsHTML(p, many)).join('');
+  return `<div class="plain">` + facts + (M.length ? `<div class="sub"><h4>Formulas (LaTeX)</h4></div><div class="box"><table><tbody>${M.map((x) => `<tr><td><code>${esc(x)}</code></td></tr>`).join('')}</tbody></table></div>` : '') + (F.length ? `<div class="sub"><h4>${facts ? 'All fields on the page' : 'Fields'}</h4><button class="btn" data-dl="csv">.csv</button></div><div class="box"><table><thead><tr><th scope="col">Field</th><th scope="col">Value</th>${many ? '<th scope="col">Page</th>' : ''}</tr></thead><tbody>` +
     F.map(([k, v, n, p, q]) => `<tr><th scope="row">${esc(k)}</th><td>${v ? `<span${doubt(p, q.value_lines || [q.value_line]) ? ' class="low"' : ''}>${esc(v)}</span>` : '<span style="color:var(--muted)">Empty</span>'}</td>${many ? `<td>${n}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' : '') +
     T.map((t, k) => `<div class="sub"><h4>Table ${k + 1}${many ? `, page ${t.p.number}` : ''}</h4><button class="btn" data-csv="${k}">.csv</button></div><div class="box"><table><tbody>${t.grid.map((r) => `<tr>${r.filter((c) => !c.covered).map((c) => `<td${c.rowspan ? ` rowspan="${+c.rowspan}"` : ''}${c.colspan ? ` colspan="${+c.colspan}"` : ''}><span${doubt(t.p, c.lines) ? ' class="low"' : ''}>${esc(c.text).replace(/\n/g, '<br>')}</span></td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('') +
-    (F.length || T.length ? '' : '<p>No form fields or tables found.</p>') + '</div>';
+    (F.length || T.length || facts || M.length ? '' : '<p>No form fields or tables found.</p>') + '</div>';
 }
 function mark(l){                                  // the characters the reader is least sure of, underlined
   if (!l.unsure || !l.unsure.length) return esc(l.text);
@@ -432,6 +447,9 @@ function change(p, l, v){                          // the new text everywhere: l
     (b.pairs || []).forEach((q) => { if ((q.key_lines || [q.key_line]).includes(l.id)) q.key = sw(q.key); if ((q.value_lines || [q.value_line]).includes(l.id)) q.value = sw(q.value); });
     (b.grid || []).forEach((r) => r.forEach((c) => { if ((c.lines || []).includes(l.id)) c.text = sw(c.text); }));
   });
+  if (p.facts) Object.values(p.facts.fields).concat(...p.facts.items.map((i) => Object.values(i)), p.facts.other).forEach((x) => {
+    if (x.lines.includes(l.id) && sw(x.text) !== x.text) { x.text = sw(x.text); x.value = Array.isArray(x.value) ? x.value.map(sw) : x.text; }
+  });
   (p.json.lines || []).forEach((x) => { if (x.id === l.id) { x.read = x.read || old; x.text = v; } });
   const e = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), md = D.md[p.n];
   D.md[p.n] = md.includes(o) ? md.replace(o, () => v) : md.replace(e(o), () => e(v));
@@ -477,6 +495,7 @@ document.addEventListener('click', (e) => {
   else if (d.page) { S.page = +d.page; S.sel = S.hov = null; closePop(); $('wellA').scrollTop = $('wellB').scrollTop = 0; all(); }
   else if (d.tab) { S.tab = d.tab; S.sel = null; closePop(); $('wellB').scrollTop = 0; side(); overlay(); }
   else if (d.dl) download(d.dl);
+  else if (d.facts) save(`${D.name}.fields.json`, JSON.stringify(D.pages[+d.facts].facts, null, 1), 'application/json');
   else if (d.csv) { const x = tablesOf()[+d.csv]; save(`${D.name}.table${+d.csv + 1}.csv`, csv(x.grid.map((r) => r.map((c) => c.text.replace(/\n/g, ' ')))), 'text/csv;charset=utf-8'); }
   else if (t.id === 'dl') menu($('menu').hidden);
   else if (t.id === 'copy') { const s = S.tab === 'json' ? JSON.stringify(P().json, null, 1) : S.tab === 'text' ? TXT() : MD(); navigator.clipboard.writeText(s).then(() => toast('Copied'), () => toast('Copying is blocked here: use Download')); }

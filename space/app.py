@@ -276,7 +276,7 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
                             pages = gr.Textbox(value="1-5", label="PDF pages", info=f"For example 1-3,5 (at most {MAX_PAGES})")
                         go = gr.Button("Read document", variant="primary")
                         gr.Markdown(f"<small>Files are read on this Space's server and not stored{UNLESS}. The layout model is a "
-                                    "beta: on 53 real Khmer pages it scored 49%, and it often misses signatures and form fields.</small>")
+                                    "beta: on 53 real Khmer pages it scored 59%, and it still misses many signatures and captions. Named fields (Data tab) are a preview: check them.</small>")
             view = gr.HTML(viewer.EMPTY)
             fix = correction_panel()
             go.click(read_document, [file, mod, red, lay, tl, pages], [view, top, *fix])
@@ -296,8 +296,8 @@ with gr.Blocks(title="Nary OCR: Khmer document reader") as demo:
                     fix2 = correction_panel()
             go2.click(read_lines, [crops, kind], [lines_out, csv_out, *fix2])
     gr.Markdown("<small>Model: [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (line detector, "
-                "reader and layout detector, CC BY-NC 4.0). Code: [github.com/M0nGKol/nary-ocr](https://github.com/M0nGKol/nary-ocr) (MIT). "
-                "Limits: sign photos are hard for the line detector; formulas are read as Unicode symbols, not LaTeX (v0.3.1); "
+                "reader, layout detector and formula reader, CC BY-NC 4.0). Code: [github.com/M0nGKol/nary-ocr](https://github.com/M0nGKol/nary-ocr) (MIT). "
+                "Limits: sign photos are hard for the line detector; formulas on a line of their own are read as LaTeX (preview), maths inside a sentence as plain symbols; "
                 "curved text is not read.</small>")
 
 if __name__ == "__main__":

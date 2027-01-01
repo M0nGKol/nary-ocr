@@ -8,7 +8,8 @@ them in reading order, reads them and gives each line a calibrated confidence. N
 a preview: a layout detector that finds titles, tables, form fields and stamps, and turns the page
 into structured Markdown. KHOB Level 1 (government letters): 4.26% page CER in reading order; KHOB
 line CER 5.63%. The beta uses the same reader and line detector as v0.2.3, where these were scored.
-Layout: 49.1% mAP@0.5 on 53 real Khmer pages, so it stays a beta. Changes:
+Layout: 59.3% mAP@0.5 on 53 real Khmer pages (headings are the weak part), so it stays a beta. Also as previews:
+formulas as LaTeX, and the fields of receipts, invoices, letters, forms and certificates as JSON. Changes:
 [CHANGELOG.md](CHANGELOG.md). Weights:
 [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (CC BY-NC 4.0).
 Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). Demo:
@@ -44,6 +45,7 @@ nary sign.jpg --modality scene         # or --modality auto: tries print and sce
 nary letter.jpg --region 0,0,1200,400    # only part of the page
 nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
 nary receipt.jpg --layout --format md  # v0.3 beta (preview): headings, tables, key: value fields
+nary receipt.jpg --format fields       # preview: shop, date, goods, total, ... as JSON
 nary report.pdf --format md --out out/ --images   # also save pictures and figures in out/images/ and link them
 ```
 
@@ -52,7 +54,11 @@ headings, paragraphs, tables, form fields, stamps, signatures...): `page.regions
 `region`, and a structured `page.to_markdown()`. Tables become real cells; a table with merged cells
 is written as HTML inside the Markdown. `images="out/images"` (or `--images`) saves every picture and
 figure as a file. The text is the same, except in tables and form fields, where the layout helps to read each part
-([docs/LAYOUT.md](docs/LAYOUT.md)).
+([docs/LAYOUT.md](docs/LAYOUT.md)). Formulas on a line of their own come out as LaTeX (`$$ ... $$`).
+
+`page.to_fields()` names the facts of five kinds of documents (receipt, invoice, official letter, application form,
+certificate) and says which lines each was read from. It is right much more often on clean, simple pages than on real
+ones (67% F1 on 11 real pages), so check what it gives: [docs/FIELDS.md](docs/FIELDS.md).
 
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,
 forms, letter headers), and the line reader reads each one. `confidence` is the chance that the line
