@@ -52,6 +52,12 @@ section of the model card.
 | [docling-project/DocLayNet-v1.2](https://huggingface.co/datasets/docling-project/DocLayNet-v1.2) | CDLA-Permissive-1.0 | Layout pretraining: 11 classes mapped to Nary's labels (`nary.layout.DOCLAYNET`) | No Khmer; teaches layout in general. Converted by `scripts/prepare_layout.py` (grey, true page shape, one copy of double-annotated pages). Credit: Pfitzmann et al., KDD 2022 |
 | [yuntian-deng/im2latex-100k](https://huggingface.co/datasets/yuntian-deng/im2latex-100k) | CC0-1.0 | LaTeX strings only, drawn by khmer-renderer as display formulas on worksheet pages | `prepare_formulas.py` in khmer-renderer keeps the formulas matplotlib mathtext can draw. Credit: Deng et al., ICML 2017 |
 | khmer-renderer pages, labels v2 (own) | (released as a dataset later) | Khmer regions, table cells, form links, stamps, signatures, ornaments | `render_pages.py --extras` |
+| BaFCo (Bangladeshi government forms) | CC BY-NC 4.0 | 291 form pages for the layout detector: form keys, form values, tables | Empty forms only. One reason why the weights are non-commercial |
+| CORD v2 (Indonesian receipts) | CC BY 4.0 | 795 receipt photos for the layout detector | Private details were already blurred by its authors. Its test part is used for testing only |
+| [Open Development Cambodia](https://data.opendevelopmentcambodia.net) documents | CC BY and CC BY-SA, by document | 401 real Khmer pages for the layout detector | Region labels drafted by an AI model and checked by hand. The pages are not redistributed |
+
+Used for testing only, never for training: *Khmer Thermal Receipts* (Poch, Den and San, Paragon International University, 2026,
+CC BY 4.0), see docs/FIELDS.md.
 
 Checked for v0.3 and not used yet:
 

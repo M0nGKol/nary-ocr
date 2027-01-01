@@ -1,4 +1,4 @@
-# Named fields: a document as JSON (v0.5)
+# Named fields: a document as JSON
 
 ```bash
 nary receipt.jpg --format fields                       # the kind of document is found from the page
@@ -56,19 +56,19 @@ numbers, `currency` KHR, USD or THB, phones digits only, `sex` male or female, l
 | application_form | form_title, organisation, form_no, name_km, name_latin, sex, date_of_birth, place_of_birth, nationality, occupation, education, address, phone, email, purpose, submit_date |
 | certificate | issuer, title, certificate_no, holder_name, holder_name_latin, sex, date_of_birth, program, result, issue_date, place, signer_title, signer_name |
 
-## Scores (v0.5.0, 1 Jan 2027, layout_small5, int8 reader)
+## Scores (v1.0.0, the same as v0.5.0; 1 Jan 2027, layout_small5, int8 reader)
 
 Right = a text at least 90% the same as the truth; numbers and dates equal.
 
 | Set | Pages | Precision | Recall | F1 | Goods F1 | Kind found |
 |---|---|---|---|---|---|---|
-| Drawn pages used for the rules | 260 | 96.3 | 90.7 | 93.5 | 89.6 | 255 |
-| Drawn pages kept aside (scored several times, never used to write a rule) | 220 | 95.5 | 87.4 | **91.3** | 84.7 | 212 |
+| Drawn pages used for the rules | 260 | 96.3 | 90.6 | 93.4 | 90.2 | 255 |
+| Drawn pages kept aside (scored several times, never used to write a rule) | 220 | 95.3 | 87.4 | **91.2** | 84.3 | 212 |
 | Real Khmer pages (also used for the rules) | 11 | 78.0 | 66.1 | **71.6** | 84.6 (6 rows) | 11 |
 | **Real Khmer phone photos, first look: each photo before any rule was changed for it** | 19 | 83.2 | 66.9 | **74.1** | 62.4 (28 rows) | 16 |
 | The same 19 after the rules were changed for them | 19 | 96 | 91 | 93 | 91 | 19 |
 
-Kept aside, by kind: official letter 96.9, receipt 94.4, invoice 90.3, certificate 88.8, application form 87.2.
+Kept aside, by kind: official letter 96.9, receipt 94.1, invoice 90.3, certificate 88.8, application form 87.2.
 
 The 19 phone photos are 17 receipts and bills of 12 issuers (shops, cafes, restaurants, a cinema, the electricity company) and
 2 empty visa forms, in two groups: the first 13 gave 79.0 at first look, the next 6, all from new shops, 64.6. The total was right

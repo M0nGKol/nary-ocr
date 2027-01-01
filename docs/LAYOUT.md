@@ -123,7 +123,7 @@ Reading: the Khmer labels are learnt (rendered pages, but these look like the tr
 use "header" for the ministry block and the rendered pages are 70% of training; picture fell from 71%
 to 56% because the rendered pages have no pictures or logos.
 
-First real page (a phone photo of a KOI Thé receipt on a keyboard, 25 Dec): found the logo, the shop
+First real page (a phone photo of a café receipt on a keyboard, 25 Dec): found the logo, the shop
 name, the address block, the field names and values, WALK-IN and the customer name, the totals block
 as a table, the VAT line and the ticket number, and ignored the keyboard except one weak box. It
 missed most of the item table (a box around the Price column only), the Subtotal line and the field
@@ -268,7 +268,7 @@ hf upload Nary-ocr/nary-layout data/layout_tars . --repo-type dataset --private
 4. Push the dev repo, then Colab: `notebooks/colab_layout.ipynb`, `STEP = 'small2'`, `GPU = 'L4'` (or `'T4'`), run all.
    8,000 steps from `layout_small/best.ckpt`.
 5. Good enough to go on: `val2` at least 85%, `val2_photo` at least 70%, DocLayNet not more than 3 points under its
-   54.1%. Then the KOI receipt photo by eye, then the 60 real dev pages (the gate).
+   54.1%. Then the café receipt photo by eye, then the 60 real dev pages (the gate).
 
 Next after that: table cells and merged headers; key-value pairs from the detector's form_key / form_value
 boxes by position.

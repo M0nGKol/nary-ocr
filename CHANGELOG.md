@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.0 (January 2027): the first complete version, in two sizes
+
+The same models and the same reading code as v0.5.0. Versions 0.1 to 0.5 were the steps to this one.
+
+- **Nary OCR Tiny (preview)**, a smaller and faster model for printed text: a text reader of 4.5M parameters in place of 8.1M. It gets 4.76% of
+  the characters wrong on the KHOB document lines, Small 2.20% (standard CER).
+  [Nary-ocr/nary-ocr-tiny](https://huggingface.co/Nary-ocr/nary-ocr-tiny)
+- The demo lets you choose Small or Tiny.
+- README and model card rewritten: both models side by side, KHOB with both formulas, and the full list of training data. Three
+  training sources are non-commercial (wild_khmer, KhmerEduDoc and BaFCo), not two as written before.
+- The demo's code is no longer copied to GitHub; it is in the files of the
+  [Space](https://huggingface.co/spaces/Mongkolek10/nary-ocr/tree/main).
+
+**Known limits:** on photos of new Khmer receipts about 5 of 6 values it gives are right, and it finds about 2 of 3 of the values on the paper. Headings,
+signatures and captions are the weak parts of the layout. Handwriting and shop signs are often misread. Layout is a beta, formulas and fields are previews.
+
 ## v0.5.0 (January 2027): named fields of receipts and other documents
 
 The first version of Nary as a document reader: pages, layout, formulas, and the fields of a document as JSON. No new model

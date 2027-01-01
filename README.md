@@ -1,32 +1,65 @@
 # Nary OCR
 
-A small, CPU-first Khmer OCR model trained from scratch, and the first step toward an
-open-source Khmer document AI model.
+Khmer documents into text and data. A small OCR model and document reader, trained from scratch, that runs on a laptop CPU.
 
-**Status: v0.5.** Nary reads whole pages and PDFs on a CPU: it finds the text lines, puts
-them in reading order, reads them and gives each line a calibrated confidence. As
-previews: a layout detector that finds titles, tables, form fields and stamps, and turns the page
-into structured Markdown. KHOB Level 1 (government letters): 4.26% page CER in reading order; KHOB
-line CER 5.63%. v0.5 uses the same reader and line detector as v0.2.3, where these were scored.
-Layout: 59.3% mAP@0.5 on 53 real Khmer pages (headings are the weak part).
-Formulas are given as LaTeX, and the fields of receipts, invoices, letters, forms and certificates as JSON: **on photos of
-new Khmer receipts 74% of the fields are right (F1, 19 photos), so check the values before you use them.** Changes:
-[CHANGELOG.md](CHANGELOG.md). Weights:
-[Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (CC BY-NC 4.0).
-Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). Demo:
-[huggingface.co/spaces/Mongkolek10/nary-ocr](https://huggingface.co/spaces/Mongkolek10/nary-ocr).
+[Try the demo](https://huggingface.co/spaces/Mongkolek10/nary-ocr) ·
+[Small model](https://huggingface.co/Nary-ocr/nary-ocr-small) ·
+[Tiny model (preview)](https://huggingface.co/Nary-ocr/nary-ocr-tiny) ·
+[Model card](docs/MODEL_CARD.md) · [Changelog](CHANGELOG.md)
 
 ```bash
 pip install "nary[pdf] @ git+https://github.com/M0nGKol/nary-ocr"   # no torch needed
 nary letter.jpg                       # the models download on first use
-nary line.png --lines                 # one cropped text line per image (the v0.1 mode)
+nary receipt.jpg --format fields      # shop, date, goods, total, ... as JSON
 ```
 
-- Outputs whole Khmer character clusters, so stacked subscripts and vowels written before
-  the consonant are handled as one unit.
-- Small: a 1.2M-parameter line detector and an 8.1M-parameter reader (14 MB as int8 ONNX);
-  about 0.3-1 s per A4 page on a laptop CPU. The optional layout detector adds 2.5M parameters.
-- One reader for printed documents, scene photos and handwriting, with a modality hint.
+## What it does (v1)
+
+| Part | What you get | State |
+|---|---|---|
+| Text | Finds the lines of a photo, scan or PDF, puts them in reading order, reads them, and gives each a calibrated confidence | Ready for printed documents; signs and handwriting are weak |
+| Layout | Titles, paragraphs, tables, form fields, stamps and signatures, as structured Markdown | Beta |
+| Formulas | A formula on a line of its own as LaTeX | Preview |
+| Named fields | Receipts, invoices, official letters, application forms and certificates as JSON, or your own list of fields | Preview |
+
+## Two models
+
+| | Small | Tiny (preview) |
+|---|---|---|
+| For | The best results | A smaller download and more speed, printed text only |
+| Text reader | 8.1M parameters | 4.5M parameters |
+| All parts together | 20.0M parameters, 62 MB | 16.4M parameters, 56 MB |
+| Lines and text only | 19 MB | 13 MB |
+| Wrong characters, KHOB document lines (standard CER) | **2.20%** | 4.76% |
+| Handwriting, maths symbols, calibrated confidence | Yes, handwriting with many errors | No |
+
+Only the text reader differs. Small is the default. To use Tiny:
+
+```python
+from nary.page import PageReader
+reader = PageReader(repo="Nary-ocr/nary-ocr-tiny")
+print(reader.read("letter.jpg").to_text())
+```
+
+## How good is it
+
+Scores of Small. More tests, and how they were done: [docs/MODEL_CARD.md](docs/MODEL_CARD.md).
+
+| Test | Result |
+|---|---|
+| KHOB document lines (1,803), wrong characters | **2.20%** standard CER, 3.37% with KHOB's own formula |
+| KHOB, all 4,018 lines with day and night street photos | 3.77% standard CER, **5.63%** with KHOB's own formula |
+| KHOB Level 1, whole pages in reading order | 4.26% page CER |
+| Layout, 53 real Khmer pages | 59.3% mAP@0.5; tables 85.2%, headings 58.6% |
+| Fields on 19 phone photos of real receipts, bills and forms, first look | **74.1% F1**; the total right on 9 of 17 bills |
+
+KHOB's own formula is the one to compare with other KHOB results. The KHOB rows were scored in December 2026, with the same text
+reader and line detector as version 1.
+
+**On those new photos, about 5 of 6 values it gave were right, but it found only about 2 of 3 of the values on the paper.
+Check names, numbers and amounts before you use them.**
+
+A page of text takes about 0.3-1 s on a laptop CPU.
 
 ## Read whole pages
 
@@ -45,13 +78,13 @@ nary report.pdf --pages 1-3 --format json --out results/
 nary sign.jpg --modality scene         # or --modality auto: tries print and scene per line
 nary letter.jpg --region 0,0,1200,400    # only part of the page
 nary stamped_letter.jpg --red drop     # remove red stamps and seals before reading
-nary receipt.jpg --layout --format md  # v0.3 beta (preview): headings, tables, key: value fields
+nary receipt.jpg --layout --format md  # headings, tables, key: value fields (beta)
 nary receipt.jpg --format fields       # shop, date, goods, total, ... as JSON
 nary lease.jpg --format fields --schema my_fields.json   # your own fields
 nary report.pdf --format md --out out/ --images   # also save pictures and figures in out/images/ and link them
 ```
 
-With `layout=True` (v0.3 beta, preview) a layout detector also finds the page's regions (title,
+With `layout=True` (beta) a layout detector also finds the page's regions (title,
 headings, paragraphs, tables, form fields, stamps, signatures...): `page.regions`, each line's
 `region`, and a structured `page.to_markdown()`. Tables become real cells; a table with merged cells
 is written as HTML inside the Markdown. `images="out/images"` (or `--images`) saves every picture and
@@ -60,9 +93,10 @@ figure as a file. The text is the same, except in tables and form fields, where 
 
 `page.to_fields()` names the facts of five kinds of documents (receipt, invoice, official letter, application form,
 certificate) and says which lines each was read from. It is right much more often on clean, simple pages than on real
-ones (70% F1 on 11 real Khmer pages, 65% on 100 real receipt photos from Indonesia), so check what it gives. With
+ones (74% F1 on 19 phone photos at first look, 72% on 11 real Khmer pages, 65% on 100 real receipt photos from Indonesia), so check what it gives. With
 `page.to_fields(schema=...)` you name your own fields, for any kind of document: [docs/FIELDS.md](docs/FIELDS.md).
 
+The reader works on whole Khmer character clusters, so stacked subscripts and vowels written before the consonant are one unit.
 A small detector finds the lines, `nary.detect.order` puts them in reading order (columns, tables,
 forms, letter headers), and the line reader reads each one. `confidence` is the chance that the line
 is read right ([docs/CONFIDENCE.md](docs/CONFIDENCE.md)). PDF pages are read from
@@ -80,16 +114,9 @@ pip install -e ".[train,pdf,dev]"   # training extras; torch from PyPI includes 
 pytest
 ```
 
-### Colab
-
-Open `notebooks/colab_train.ipynb`. It clones this repo, installs it without reinstalling
-Colab's torch, downloads the shards to `/content/data`, trains one experiment, and releases
-the GPU when it finishes.
-
 ## Training
 
-Every run is one experiment config; the trainer config picks the hardware. On Colab,
-`notebooks/colab_train.ipynb` runs each GPU step by name (set `STEP`), in this order:
+Every run is one experiment config; the trainer config picks the hardware. The steps of the text reader, in this order:
 
 | Step | Experiment | GPU | Output |
 |---|---|---|---|
@@ -102,18 +129,23 @@ Every run is one experiment config; the trainer config picks the hardware. On Co
 # Mac: the 50-line overfit check on the 1,000-line trial shards (CER reaches 0)
 python -m nary.train experiment=overfit50 trainer=mac data.shard_root=outputs/prepare_limit1000
 
-# Colab: Phase 1a on an A100, checkpoints mirrored to a private Hub repo (resumes from it)
-python -m nary.train experiment=phase1a trainer=a100 data_root=/content/data \
-    checkpoint.dir=/content/checkpoints checkpoint.hub_repo=Nary-ocr/nary-ocr-ckpt
+# Phase 1a on an A100, checkpoints mirrored to a Hub repo of your own (resumes from it)
+python -m nary.train experiment=phase1a trainer=a100 data_root=data \
+    checkpoint.dir=checkpoints checkpoint.hub_repo=your-name/your-checkpoints
 
 # Any machine: read and score KHOB and every test set with a checkpoint
-python scripts/predict.py --ckpt Nary-ocr/nary-ocr-ckpt:phase2_small/last.ckpt --all
+python scripts/predict.py --ckpt checkpoints/phase2_small/last.ckpt --all
 ```
 
-Before a paid GPU run, `scripts/loader_speed.py` (or `notebooks/colab_loader_speed.ipynb`)
+Before a paid GPU run, `scripts/loader_speed.py`
 checks the data loader reaches 3,000 lines/s. `scripts/make_skip_lists.py` writes the keys
 past the 100-copy text cap (`splits/skip/`), and `scripts/prepare_decoder_text.py` builds the
 Khmer text for the decoder's language-model pretraining.
+
+The training checkpoints, the page generator, the Colab notebooks and the GPU scripts are not in this repo. Some notes in
+`docs/` and comments in the code still name them. Before preparing training data, run `scripts/prepare_khob.py`
+and then `python scripts/leak_filter.py index --labels data/khob/labels.jsonl --out data/khob/khob_hashes.tsv`: that list keeps
+KHOB's test lines out of the training data.
 
 ## Layout
 
@@ -124,7 +156,7 @@ configs/           Hydra configs: model (small, tiny), data (phase1, phase2),
 scripts/           dataset preparation, splits, vocabulary, leak filter, KHOB preparation,
                    loader speed test, CPU benchmark
 splits/            locked test-set keys (committed)
-notebooks/         the Colab runner
+tests/             run with pytest
 docs/              model card, data credits, results
 ```
 
@@ -151,7 +183,7 @@ also occurs in the training text, including partial overlaps the build filters d
 ### CPU model
 
 ```bash
-python -m nary.export --ckpt Nary-ocr/nary-ocr-ckpt:phase2_small/last.ckpt --out outputs/onnx/phase2_small
+python -m nary.export --ckpt checkpoints/phase2_small/last.ckpt --out outputs/onnx/phase2_small
 python scripts/bench_cpu.py --model outputs/onnx/phase2_small --shards data/shards --sources newspaper
 nary line.png --lines --model outputs/onnx/phase2_small
 ```
@@ -166,18 +198,20 @@ See [docs/DATA.md](docs/DATA.md) for every dataset used, its license, and why.
 
 ## License
 
-Code: MIT (see LICENSE). Weights: CC BY-NC 4.0 (non-commercial), because two training sources
-are CC BY-NC 4.0: wild_khmer (used with its author's written permission) and KhmerEduDoc.
+Code: MIT (see LICENSE). Weights: CC BY-NC 4.0 (non-commercial), because three training sources
+are CC BY-NC 4.0: wild_khmer (used with its author's written permission) and KhmerEduDoc for the text
+reader, and BaFCo for the layout detector.
 docs/MODEL_CARD.md lists every source's license.
 The Khmer normalization in `src/nary/text.py` follows SIL's khnormal (MIT); its notice is kept there.
 
 ## Citation
 
 ```bibtex
-@software{chan2026nary,
-  author = {Chan Ekmongkol},
-  title  = {Nary OCR: a small Khmer OCR model trained from scratch},
-  year   = {2026},
-  url    = {https://github.com/M0nGKol/nary-ocr}
+@software{chan2027nary,
+  author  = {Chan Ekmongkol},
+  title   = {Nary OCR: a small Khmer OCR model trained from scratch},
+  year    = {2027},
+  version = {1.0.0},
+  url     = {https://github.com/M0nGKol/nary-ocr}
 }
 ```
