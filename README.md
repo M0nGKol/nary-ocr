@@ -3,9 +3,13 @@
 A small, CPU-first Khmer OCR model trained from scratch, and the first step toward an
 open-source Khmer document AI model.
 
-**Status: v0.2.** Nary reads whole pages and PDFs on a CPU: it finds every text line, puts the
-lines in reading order, reads them and gives each line a calibrated confidence. KHOB Level 1
-(government letters): 4.36% page CER in reading order; KHOB line CER 5.71%. Weights:
+**Status: v0.3 beta.** Nary reads whole pages and PDFs on a CPU: it finds the text lines, puts
+them in reading order, reads them and gives each line a calibrated confidence. New in the beta, as
+a preview: a layout detector that finds titles, tables, form fields and stamps, and turns the page
+into structured Markdown. KHOB Level 1 (government letters): 4.26% page CER in reading order; KHOB
+line CER 5.63%. The beta uses the same reader and line detector as v0.2.3, where these were scored.
+Layout: 49.1% mAP@0.5 on 53 real Khmer pages, so it stays a beta. Changes:
+[CHANGELOG.md](CHANGELOG.md). Weights:
 [Nary-ocr/nary-ocr-small](https://huggingface.co/Nary-ocr/nary-ocr-small) (CC BY-NC 4.0).
 Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). Demo:
 [huggingface.co/spaces/Mongkolek10/nary-ocr](https://huggingface.co/spaces/Mongkolek10/nary-ocr).
@@ -18,11 +22,11 @@ nary line.png --lines                 # one cropped text line per image (the v0.
 
 - Outputs whole Khmer character clusters, so stacked subscripts and vowels written before
   the consonant are handled as one unit.
-- Small: a 1.2M-parameter line detector and an 8.0M-parameter reader (14 MB as int8 ONNX);
-  about 0.3-1 s per A4 page on a laptop CPU.
+- Small: a 1.2M-parameter line detector and an 8.1M-parameter reader (14 MB as int8 ONNX);
+  about 0.3-1 s per A4 page on a laptop CPU. The optional layout detector adds 2.5M parameters.
 - One reader for printed documents, scene photos and handwriting, with a modality hint.
 
-## Read whole pages (v0.2)
+## Read whole pages
 
 ```python
 import nary
@@ -54,8 +58,7 @@ A small detector finds the lines, `nary.detect.order` puts them in reading order
 forms, letter headers), and the line reader reads each one. `confidence` is the chance that the line
 is read right ([docs/CONFIDENCE.md](docs/CONFIDENCE.md)). PDF pages are read from
 their image; the PDF's own text is taken for the lines where it agrees with the page, as the hidden text of
-most Khmer PDFs is broken (`page.text_layer`). Page scores: [docs/PAGES.md](docs/PAGES.md). Until v0.2 is published, pass `--model` and
-`--detector` (local folders) as the Hub repo does not have the detector yet.
+most Khmer PDFs is broken (`page.text_layer`). Page scores: [docs/PAGES.md](docs/PAGES.md).
 
 ## Setup
 
@@ -154,8 +157,9 @@ See [docs/DATA.md](docs/DATA.md) for every dataset used, its license, and why.
 
 ## License
 
-Code: MIT (see LICENSE). Weights: CC BY-NC 4.0, because one training source, wild_khmer, is
-CC BY-NC 4.0 (used with its author's written permission). docs/DATA.md lists every source's license.
+Code: MIT (see LICENSE). Weights: CC BY-NC 4.0 (non-commercial), because two training sources
+are CC BY-NC 4.0: wild_khmer (used with its author's written permission) and KhmerEduDoc.
+docs/MODEL_CARD.md lists every source's license.
 The Khmer normalization in `src/nary/text.py` follows SIL's khnormal (MIT); its notice is kept there.
 
 ## Citation
