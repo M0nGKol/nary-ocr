@@ -265,7 +265,7 @@ def fit_tables(lines: list[dict], regions: list[dict], grid=lambda r: False) -> 
                 last = max(last, i, key=mid.get)
         r["lines"] = sorted(own, key=lambda i: info[i]["order"])
         r["box"][3] = round(max(r["box"][3], *(box[i][3] for i in own)), 1)
-        r["slip"] = {"head": rows[heads[0]], "lean": lean}                          # its columns follow the heading row: slip_cells
+        r["slip"] = {"head": rows[heads[0]], "lean": lean}                          # fitted to its heading row; page.read draws its lines with this lean
     keep = [r for r in regions if r["lines"] or r["id"] not in emptied]
     new = {r["id"]: k for k, r in enumerate(keep)}
     for k, r in enumerate(keep):
@@ -274,60 +274,6 @@ def fit_tables(lines: list[dict], regions: list[dict], grid=lambda r: False) -> 
         if ln.get("region") is not None:
             ln["region"] = new[ln["region"]]
     regions[:] = keep
-
-
-def slip_cells(lines: list[dict], head: list[int], lean: float = 0.0) -> list[dict]:
-    """Cells of a receipt's goods and totals: the words of the heading row (ids in `head`) give the columns, and a total is
-    its name across them with the amount in the last one."""
-    from .extract import _KEYS, MONEY, match
-    info = {ln["id"]: ln for ln in lines if (ln.get("text") or "").strip()}
-    box = {i: line_box(ln) for i, ln in info.items()}
-    mid = {i: (b[1] + b[3]) / 2 - lean * (b[0] + b[2]) / 2 for i, b in box.items()}
-    words: list[tuple[float, float, int]] = []                # x0, x1, line id
-    for i in sorted((i for i in head if i in info), key=lambda i: box[i][0]):
-        t, (a, _, b, _) = info[i]["text"].strip(), box[i]
-        at = 0
-        for w in t.split():
-            at = t.index(w, at)
-            words.append((a + (b - a) * at / len(t), a + (b - a) * (at + len(w)) / len(t), i))
-            at += len(w)
-    cuts = [(p[1] + q[0]) / 2 for p, q in zip(words, words[1:])]
-    col = lambda i: sum((box[i][0] + box[i][2]) / 2 > c for c in cuts)               # noqa: E731
-    sums = {f: v for t in ("receipt", "invoice") for f, v in _KEYS[t].items() if f in MONEY}
-    out: list[dict] = []
-
-    def put(row, c, span, ids):
-        out.append({"row": row, "col": c, "rowspan": 1, "colspan": span, "lines": ids})
-        if c + span == len(words) or c == 0 and span > 1 or c and re.search(r"[\d០-៩]", info[ids[0]]["text"]):
-            out[-1]["align"] = "right"                        # amounts and the names of totals
-
-    for i in dict.fromkeys(w[2] for w in words):
-        at = [k for k, w in enumerate(words) if w[2] == i]
-        put(0, at[0], len(at), [i])
-    rows: list[list[int]] = []
-    for i in sorted((i for i in info if i not in head), key=mid.get):
-        if rows and abs(mid[i] - np.mean([mid[j] for j in rows[-1]])) < 0.5 * (box[i][3] - box[i][1]):
-            rows[-1].append(i)
-        else:
-            rows.append([i])
-    n, totals = len(words), False
-    for k, row in enumerate(rows, 1):
-        row.sort(key=lambda i: box[i][0])
-        totals = totals or any(match(info[i]["text"], sums, 0.9) for i in row)
-        if totals and len(row) > 1 and col(row[-1]) == n - 1 and n > 1:
-            name = [i for i in row[:-1] if col(i) == 0 and n > 2] if len(row) > 2 else []
-            rest = [i for i in row[:-1] if i not in name]
-            if name:
-                put(k, 0, 1, name)
-            if rest:
-                put(k, 1 if name else 0, n - 2 if name else n - 1, rest)
-            put(k, n - 1, 1, [row[-1]])
-            continue
-        for c in range(n):
-            ids = [i for i in row if col(i) == c]
-            if ids:
-                put(k, c, 1, ids)
-    return out
 
 
 def part_footer(lines: list[dict], regions: list[dict]) -> list[dict]:

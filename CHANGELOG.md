@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.0.1 (January 2027): tables without drawn lines come out the same when the photo changes a little
+
+No new model files. Why: one receipt photo, read 7 times with changes a person would not notice (turned by 1 or 2 degrees,
+a little darker, 10% smaller, cut by a few pixels), gave 5 different tables with v1.0.0, and 8 of its 28 goods rows right. Now 3 and 25.
+The numbers and what is still open: docs/STABILITY.md.
+
+- **Rows** (`tables._bands`): a text box drawn too tall (a dotted line or the next row's marks taken in) chained two or three
+  rows into one. A group of texts that only such boxes hold together is divided again. Cells of several lines are left alone.
+- **Curled paper** (`tables._level`): the texts' own slopes say how the rows bend, and that bend is taken out before rows are
+  looked for.
+- **Columns** (`tables._columns`): one box over two cells ("2 3.500", two column names found as one) or one box drawn too wide
+  closed the gap between two columns for the whole table. Such a box is no longer evidence for columns, and a gap that far
+  fewer rows cross than fill the columns beside it is kept.
+- **A box over two columns is cut and read again** (`tables.column_cuts`), as was done before only at drawn lines. A cut
+  that would lose letters or digits is not taken.
+- **One way to build cells**: `structure.slip_cells` (receipt tables built from the words of their heading row) is
+  removed. In 741 test readings it changed 2, both for the worse (a heading read with spaces gave 7 columns).
+- **Goods rows found as one box over dotted rules** (`page.pieces`, `page.unstick`): both rules of a row are taken out (one
+  before), the parts are cut to the row's own height, and a row of three or more parts stands when most of them read well.
+- Detector training (not trained yet): `detect/augment.py` draws dotted rules under and between the texts of a row and bends
+  the page (`DetectDataset(leaders=, bend=)`, both off unless set). This is the lasting answer; the rules above repair what
+  the v1.0.0 detector gets wrong.
+- Tests: `tests/test_stable_tables.py` (turned, curled, too tall, too wide, two cells in one box, a faded amount in two pieces).
+
 ## v1.0.0 (January 2027): the first complete version, in two sizes
 
 The same models and the same reading code as v0.5.0. Versions 0.1 to 0.5 were the steps to this one.

@@ -602,20 +602,40 @@ def pieces(gray: np.ndarray, quad) -> list[np.ndarray]:
     ink = (dark > max(12.0, 0.35 * float(np.percentile(dark, 98)))).astype(np.uint8)
     n, lab, st, mid = cv2.connectedComponentsWithStats(ink, connectivity=8)
     small = [i for i in range(1, n) if st[i, 3] <= 9 and st[i, 2] <= 12 or st[i, 3] <= 7 and st[i, 2] > 30]
-    rule = set()
-    if small:                                                 # many small dots on one (sloping) line, or a flat stroke
-        pts = np.array([mid[i] for i in small])
+    rule: set[int] = set()
+    left = list(small)
+    for _ in range(3):                                        # a row can hold the rule above it and the one under it
+        if not left:
+            break
+        pts = np.array([mid[i] for i in left])
         best: np.ndarray | None = None
-        for slope in np.linspace(-0.05, 0.05, 11):
+        for slope in np.linspace(-0.05, 0.05, 11):            # many small dots on one (sloping) line, or a flat stroke
             y = pts[:, 1] - slope * pts[:, 0]
             for c in np.unique(np.round(y / 2) * 2):
                 on = np.abs(y - c) <= 3.0
                 if best is None or on.sum() > best.sum():
                     best = on
-        wide = sum(st[i, 2] for i, o in zip(small, best) if o)
-        if best.sum() >= 8 or wide > 0.3 * W:
-            rule = {i for i, o in zip(small, best) if o}
+        wide = sum(st[i, 2] for i, o in zip(left, best) if o)
+        if best.sum() < 8 and wide <= 0.3 * W:
+            break
+        rule |= {i for i, o in zip(left, best) if o}
+        left = [i for i, o in zip(left, best) if not o]
     keep = np.isin(lab, [i for i in range(1, n) if i not in rule and st[i, 4] >= 6]).astype(np.uint8)
+    if rule:                                                  # the tops of the next row, the feet of the one above: only the row itself
+        rows = keep.sum(1).astype(np.float32)
+        on = rows >= 0.08 * max(1.0, float(rows.max()))
+        runs, start = [], None
+        for yy in range(H + 1):
+            if yy < H and on[yy] and start is None:
+                start = yy
+            if (yy == H or not on[yy]) and start is not None:
+                runs.append((float(rows[start:yy].sum()), start, yy))
+                start = None
+        if len(runs) > 1:
+            mass, top, bottom = max(runs)
+            if mass >= 0.5 * float(rows.sum()) and bottom - top >= 12:
+                keep[:max(0, top - 2)] = 0
+                keep[min(H, bottom + 2):] = 0
     cols = np.flatnonzero(keep.any(0))
     if not len(cols):
         return []
@@ -648,7 +668,7 @@ def unstick(reader, gray: np.ndarray, lines: list[dict], modality: str = "print"
         b = _box({"polygon": q})
         if any(c[0] < (b[0] + b[2]) / 2 < c[2] and c[1] < (b[1] + b[3]) / 2 < c[3] for _, c in sure):
             continue                                          # the end of a text that was read well on its own
-        if r["text"].strip() and r["confidence"] >= 0.2:
+        if r["text"].strip() and r["confidence"] >= 0.05:
             parts.setdefault(i, []).append({"polygon": np.round(q, 1).tolist(), "text": r["text"], "confidence": r["confidence"],
                                             "unsure": unsure_spans(r.get("clusters") or [])})
     out = []
@@ -657,7 +677,9 @@ def unstick(reader, gray: np.ndarray, lines: list[dict], modality: str = "print"
         numbers = sum(bool(re.fullmatch(r"[\d០-៩\s.,%$៛x×-]+", p["text"])) for p in ps)
         long = lambda t: sum(c.isalnum() for c in t)                            # noqa: E731
         good = ps and np.mean([p["confidence"] for p in ps]) > 0.5 and 2 * numbers > len(ps) and long("".join(p["text"] for p in ps)) >= long(x["text"])
-        out += ps if good else [x]                            # running text is left alone: in parts it only gets worse
+        # a row of a table without lines (three parts or more, most of them read well): its parts stand, the doubtful ones too
+        row = len(ps) >= 3 and 2 * sum(p["confidence"] >= 0.5 for p in ps) > len(ps) and 2 * numbers >= len(ps)
+        out += ps if good or row else [x]                     # running text is left alone: in parts it only gets worse
     return [dict(x, id=k, order=k) for k, x in enumerate(out)]
 
 
@@ -1018,9 +1040,9 @@ class PageReader:
         regions = []
         if layout is not None:
             from . import forms
-            from .structure import (BACKGROUND_CHARS, IMAGES, attach, clean, fit_tables, grow_tables, slip_cells, link_captions, main_ids,
+            from .structure import (BACKGROUND_CHARS, IMAGES, attach, clean, fit_tables, grow_tables, link_captions, main_ids,
                                     mark_lists, part_footer)
-            from .tables import RULE, cells, cuts, drawn, gaps, has_grid, loose as cut_texts, missed, short, snap, unread
+            from .tables import RULE, cells, column_cuts, cuts, drawn, gaps, has_grid, loose as cut_texts, missed, short, snap, unread
             found_regions = [dict(r, box=[r["box"][0] + ox, r["box"][1] + oy, r["box"][2] + ox, r["box"][3] + oy])
                              for r in layout(lgray)]
             found_regions = part_footer(lines, snap(grow_tables(lines, clean(found_regions)), full))
@@ -1033,6 +1055,13 @@ class PageReader:
                         parts.setdefault(i, p)
             if parts:                                # a text box over two table cells, or one that is too short
                 lines = read_parts(self.reader, full, lines, parts, modality)
+                regions, lines = attach(lines, found_regions)
+            parts = {}
+            for r in regions:
+                if r["label"] == "table":
+                    parts.update(column_cuts([lines[i] for i in r["lines"]], r["box"], full))
+            if parts:                                # the same without drawn lines: a box over two of the table's columns
+                lines = read_parts(self.reader, full, lines, parts, modality, keep=0.8)
                 regions, lines = attach(lines, found_regions)
             table = {i for r in regions if r["label"] == "table" for i in r["lines"]}
             parts = forms.cuts([x for x in lines if x["id"] not in table], regions, full)
@@ -1071,7 +1100,7 @@ class PageReader:
                 r["background"] = r["id"] not in main or r["id"] in off
                 if r["label"] == "table":
                     slip = r.pop("slip", None)
-                    r["cells"] = slip_cells([lines[i] for i in r["lines"]], **slip) if slip else cells([lines[i] for i in r["lines"]], r["box"], full)
+                    r["cells"] = cells([lines[i] for i in r["lines"]], r["box"], full)   # one way for every table: tables.cells
                     if slip or not has_grid([lines[i] for i in r["lines"]], r["box"], full):
                         rules = drawn(r["cells"], lines, r["box"], full, slip["lean"] if slip else 0.0)
                         if rules is not None:

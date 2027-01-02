@@ -152,6 +152,74 @@ def cuts(lines: list[dict], box, gray: np.ndarray) -> dict:
     return out
 
 
+def column_cuts(lines: list[dict], box, gray: np.ndarray) -> dict:
+    """The same as `cuts` for a table without drawn upright lines: a text box that lies over two or more of the table's
+    columns ("2 3.500", two column names found as one) is cut where its ink leaves a gap between those columns.
+    The columns come from all rows together (_columns), so one such box does not change them.
+    Read the parts with page.read_parts(..., keep=0.8): a cut that loses letters or digits is not taken."""
+    items = [x for x in lines if (x.get("text") or "").strip()]
+    if len(items) < 6:
+        return {}
+    quads, rules, h = _rules([_quad(x["polygon"]) for x in items], box, gray)
+    if rules is None or rules[3].any():
+        return {}
+    return _column_cuts(items, quads, rules[4], h)
+
+
+def _column_cuts(items: list[dict], quads: list, ink: np.ndarray, h: float) -> dict:
+    keep = [k for k, x in enumerate(items) if not RULE.match(x["text"])]
+    if len(keep) < 6:
+        return {}
+    qs = [quads[k] for k in keep]
+    boxes, move = _level(qs)
+    bands = _bands(boxes)
+    cols = _columns(boxes, bands) if len(bands) >= 3 else []
+    if len(cols) < 2:
+        return {}
+    row = {i: len(b) for b in bands for i in b}
+    out = {}
+    for n, (k, q) in enumerate(zip(keep, qs)):
+        b = boxes[n]
+        over = [c for c, (a, z) in enumerate(cols) if min(b[2], z) - max(b[0], a) >= 0.5 * (z - a)]
+        m, ht = int(np.linalg.norm(q[1] - q[0])), _height(q)
+        if len(over) < 2 or m < 1.2 * h:
+            continue
+        t = np.linspace(0, 1, m)[:, None]
+        hit = np.zeros(m)
+        for v in np.linspace(0.2, 0.8, 7):
+            a, z = q[0] + (q[3] - q[0]) * v, q[1] + (q[2] - q[1]) * v
+            pts = np.round(a + (z - a) * t).astype(int)
+            hit += ink[pts[:, 1].clip(0, ink.shape[0] - 1), pts[:, 0].clip(0, ink.shape[1] - 1)] > 0
+        free = hit < 2                                     # a row of dots under the text is no ink
+        xs = move((q[0] + q[3]) / 2 + ((q[1] + q[2]) / 2 - (q[0] + q[3]) / 2) * t)[:, 0]
+        ends = np.flatnonzero(~free)
+        if not len(ends):
+            continue
+        marks = []
+        for c in over[:-1]:
+            lo, hi = cols[c][1], cols[c + 1][0]
+            at = np.flatnonzero(free & (xs >= lo - 0.3 * h) & (xs <= hi + 0.3 * h) & (np.arange(m) > ends[0]) & (np.arange(m) < ends[-1]))
+            runs = [r for r in np.split(at, np.flatnonzero(np.diff(at) > 1) + 1) if len(r)]
+            if not runs:
+                continue
+            run = max(runs, key=len)
+            # a space between two words is a gap too: it counts only in a row of cells, or when it is wide
+            if len(run) >= 0.8 * ht or len(run) >= 0.3 * ht and row.get(n, 1) >= 2:
+                marks.append((int(run[0]), int(run[-1]) + 1))
+        def parts_of(ms):
+            edges = [int(ends[0])] + [v for a, z in ms for v in (a, z)] + [int(ends[-1]) + 1]
+            return [(a, z) for a, z in zip(edges[::2], edges[1::2]) if z - a >= 0.3 * ht]
+
+        # every part must be the text of one column ("Grand | Total" over two columns is one name); else only wide gaps cut
+        one = lambda a, z: any(xs[a] >= lo - 0.6 * h and xs[z - 1] <= hi + 0.6 * h for lo, hi in cols)   # noqa: E731
+        parts = parts_of(marks)
+        if not all(one(a, z) for a, z in parts):
+            parts = parts_of([(a, z) for a, z in marks if z - a >= 0.8 * ht])
+        if len(parts) > 1:
+            out[items[k]["id"]] = [(max(0, a - 2) / m, min(m, z + 2) / m) for a, z in parts]
+    return out
+
+
 def short(lines: list[dict], box, gray: np.ndarray) -> dict:
     """Text boxes that stop before their text does (a digit against the cell's side is easily cut off):
     {line id: [(start, end)]}, shares of the length as in `cuts`, below 0 or above 1. A box grows over
@@ -960,7 +1028,7 @@ def _split_rows(cs: list[tuple], quads, texts) -> list[tuple]:
         row = [c for c in cs if c[0] == r]
         its = [i for c in row for i in c[4]]
         col = {i: c[1] for c in row for i in c[4]}
-        bands = _bands(quads, its)
+        bands = _bands_chain(quads, its)
         full = [b for b in bands if len({col[i] for i in b}) >= max(2, 0.6 * sum(bool(c[4]) for c in row))]
         used = [c for c in row if c[4]]
         two = r > 0 and len(bands) == len(full) == 2 and len(used) > 2 and all(len(c[4]) == 2 for c in used)
@@ -1018,10 +1086,26 @@ def _level(quads):
         b = float(np.polyfit(mid[wide, 1] - c0[1], slope[wide], 1)[0])
         if abs(b) * np.ptp(mid[:, 1]) > 0.12:
             b = 0.0
+    bend = 0.0
+    span = float(np.ptp(np.concatenate(quads)[:, 0]))
+    if wide.sum() >= 8 and np.ptp(mid[wide, 0]) > 0.4 * span:
+        # curled paper: the slope of the texts changes from left to right. The texts' own slopes say so, whatever rows
+        # they stand in, so a table of two-line cells cannot be taken for a bent one.
+        x = mid[wide, 0] - c0[0]
+        rest = slope[wide] - a - b * (mid[wide, 1] - c0[1])
+        w = d[wide, 0]
+        xm, rm = np.average(x, weights=w), np.average(rest, weights=w)
+        var = np.average((x - xm) ** 2, weights=w)
+        k = float(np.average((x - xm) * (rest - rm), weights=w) / max(var, 1e-6))
+        left = rest - rm - k * (x - xm)
+        told = 1 - np.average(left ** 2, weights=w) / max(np.average((rest - rm) ** 2, weights=w), 1e-12)
+        if abs(k) * span / 2 >= BEND_FROM and told >= 0.5:
+            bend, a = k, a + float(rm - k * xm)
 
     def flat(p):
         p = np.asarray(p, np.float32).reshape(-1, 2)
-        y = p[:, 1] - (a + b * (p[:, 1] - c0[1])) * (p[:, 0] - c0[0])
+        x = p[:, 0] - c0[0]
+        y = p[:, 1] - (a + b * (p[:, 1] - c0[1])) * x - bend * x * x / 2
         return np.stack([p[:, 0], y], 1)
 
     qs = [flat(q) for q in quads]
@@ -1058,7 +1142,7 @@ def _emptiness(iv) -> float:
     return float((c ** 2).mean() / (c.mean() ** 2 + 1e-6))
 
 
-def _bands(quads_or_boxes, its=None) -> list[list[int]]:
+def _bands_chain(quads_or_boxes, its=None) -> list[list[int]]:
     """Texts grouped into rows, top to bottom: a text joins the row it overlaps by 30% of the smaller
     height with any of its texts that stand beside it."""
     b = [(float(q[:, 0].min()), float((q[0, 1] + q[1, 1]) / 2), float(q[:, 0].max()), float((q[2, 1] + q[3, 1]) / 2))
@@ -1083,10 +1167,100 @@ def _bands(quads_or_boxes, its=None) -> list[list[int]]:
     return sorted(out, key=lambda g: np.mean([(b[i][1] + b[i][3]) / 2 for i in g]))
 
 
+ROW_GAP = 0.45           # text rows are at least this far apart (of a text height), measured between their middles
+BRIDGE = 0.5            # a text that lies over half of two texts of another row is no evidence for columns
+TALL = 1.35             # a box this much higher than the table's usual text may hold a dotted line or the next row's marks
+VALLEY = 0.34           # a gap between columns may be crossed by a third of the rows that fill the columns beside it
+BEND_FROM = 0.03        # curled paper: the texts' own slopes change by this much (radians) from the middle to the side
+
+
+def _boxes(quads_or_boxes) -> list[tuple]:
+    return [(float(q[:, 0].min()), float((q[0, 1] + q[1, 1]) / 2), float(q[:, 0].max()), float((q[2, 1] + q[3, 1]) / 2))
+            if isinstance(q, np.ndarray) else q for q in quads_or_boxes]
+
+
+def _split(mids: np.ndarray, h: float) -> list[np.ndarray]:
+    """Positions of text middles -> groups (index arrays), top to bottom: a new group where the step is wider than ROW_GAP."""
+    order = np.argsort(mids, kind="stable")
+    return np.split(order, np.flatnonzero(np.diff(mids[order]) > ROW_GAP * h) + 1)
+
+
+def _stacked(b: list[tuple], group: list[int]) -> int:
+    """In how many places along a row texts stand above each other (not beside): one such place is a cell with two
+    lines, two or more are two rows that were taken for one."""
+    spans = []
+    for n, i in enumerate(group):
+        for j in group[n + 1:]:
+            over = min(b[i][2], b[j][2]) - max(b[i][0], b[j][0])
+            up = min(b[i][3], b[j][3]) - max(b[i][1], b[j][1])
+            if over >= 0.5 * min(b[i][2] - b[i][0], b[j][2] - b[j][0]) and up <= 0.1 * min(b[i][3] - b[i][1], b[j][3] - b[j][1]):
+                spans.append((max(b[i][0], b[j][0]), min(b[i][2], b[j][2])))
+    count, end = 0, None
+    for lo, hi in sorted(spans):
+        if end is None or lo >= end:
+            count, end = count + 1, hi
+        else:
+            end = max(end, hi)
+    return count
+
+
+def _bands(quads_or_boxes, its=None) -> list[list[int]]:
+    """Texts grouped into rows, top to bottom. First as _bands_chain does (texts beside each other that share their
+    height). A box drawn too tall can chain two or three rows into one, so a group in which texts stand above each other
+    in two or more places, and which only such boxes hold together, is divided again by where the middles of its
+    texts gather."""
+    b = _boxes(quads_or_boxes)
+    its = list(range(len(b))) if its is None else list(its)
+    if not its:
+        return []
+    h = float(np.median([b[i][3] - b[i][1] for i in its]))
+    beside = lambda i, j: min(b[i][2], b[j][2]) - max(b[i][0], b[j][0]) < 0.2 * min(b[i][2] - b[i][0], b[j][2] - b[j][0])    # noqa: E731
+    share = lambda i, j: min(b[i][3], b[j][3]) - max(b[i][1], b[j][1]) >= 0.5 * min(b[i][3] - b[i][1], b[j][3] - b[j][1])   # noqa: E731
+    out = []
+    for group in _bands_chain(b, its):
+        if len(group) < 4 or _stacked(b, group) < 2:
+            out.append(group)
+            continue
+        # cells of several lines in two columns look the same; there the texts of ordinary height hang together
+        # by themselves, here only a box drawn too tall joins the rows
+        usual = [i for i in group if b[i][3] - b[i][1] <= TALL * h]
+        if len(usual) == len(group) or len(_bands_chain(b, usual)) < 2:
+            out.append(group)
+            continue
+        mids = np.array([(b[i][1] + b[i][3]) / 2 for i in group])
+        parts = [[group[j] for j in g] for g in _split(mids, h)]
+        k = 0
+        while k + 1 < len(parts):                          # a number centred beside two lines, a box drawn too tall
+            p, q = parts[k], parts[k + 1]
+            if all(beside(i, j) for i in p for j in q) and any(share(i, j) for i in p for j in q):
+                parts[k:k + 2] = [p + q]
+            else:
+                k += 1
+        out += parts
+    return sorted(out, key=lambda g: np.mean([(b[i][1] + b[i][3]) / 2 for i in g]))
+
+
 def _columns(boxes, bands) -> list[tuple[float, float]]:
     """Column intervals from the rows with the most texts."""
     most = max(len(b) for b in bands)
     rows = [b for b in bands if len(b) >= max(2, 0.7 * most)] or bands
+    width = lambda i: boxes[i][2] - boxes[i][0]                                    # noqa: E731
+    under = lambda i, j: min(boxes[i][2], boxes[j][2]) - max(boxes[i][0], boxes[j][0]) >= BRIDGE * width(j)    # noqa: E731
+    high = float(np.median([b[3] - b[1] for b in boxes]))
+    # side by side with room between them: the pieces of one faded text stand closer than that
+    apart = lambda j, k: max(boxes[j][0], boxes[k][0]) - min(boxes[j][2], boxes[k][2]) >= 0.8 * high   # noqa: E731
+
+    def bridges(i, row) -> bool:                           # over two texts that stand side by side in another row
+        low = [j for j in row if under(i, j)]
+        return any(apart(j, k) for n, j in enumerate(low) for k in low[n + 1:])
+
+    over = {i: sum(bridges(i, c) for c in rows if c is not b) for b in rows for i in b}
+    alike = lambda i, j: min(boxes[i][2], boxes[j][2]) - max(boxes[i][0], boxes[j][0]) >= 0.6 * min(width(i), width(j))   # noqa: E731
+    # ... in at least as many rows as hold one text there like this one (a faded amount found in two pieces is the odd one then)
+    bridge = {i for i, n in over.items() if n and n >= 1 + sum(1 for j, m in over.items() if m and j != i and alike(i, j))}
+    if bridge and any(len([i for i in b if i not in bridge]) >= 2 for b in rows):   # "2 3.500" found as one box, a heading over two columns
+        rows = [[i for i in b if i not in bridge] for b in rows]
+        rows = [b for b in rows if b]
     iv = sorted((boxes[i][0], boxes[i][2]) for b in rows for i in b)
     lo, hi = iv[0][0], max(b for _, b in iv)
     n = max(50, int(hi - lo) + 1)
@@ -1099,14 +1273,32 @@ def _columns(boxes, bands) -> list[tuple[float, float]]:
             row[int((boxes[i][0] + w - lo) * k):int((boxes[i][2] - w - lo) * k) + 1] = 1
         cover += row
     full = cover[:n] > 0.12 * len(rows)
-    out, start = [], None
+    spans, start = [], None
     for x in range(n + 1):
         on = x < n and full[x]
         if on and start is None:
             start = x
         if not on and start is not None:
-            out.append((lo + start / k, lo + x / k))
+            spans.append((start, x))
             start = None
+
+    def valleys(a: int, b: int) -> list[tuple[int, int]]:
+        # one box drawn a little too wide must not close the gap between two columns: inside a span, a place that far
+        # fewer rows cover than the places left and right of it (each held by two rows at least) is a gap all the same
+        seg = cover[a:b]
+        if b - a < 3:
+            return [(a, b)]
+        side = np.minimum(np.maximum.accumulate(seg), np.maximum.accumulate(seg[::-1])[::-1])
+        ok = (seg <= VALLEY * side) & (side >= 2)
+        if not ok.any():
+            return [(a, b)]
+        low = seg[ok].min()
+        at = np.flatnonzero(ok & (seg <= low))
+        runs = np.split(at, np.flatnonzero(np.diff(at) > 1) + 1)
+        run = max(runs, key=len)
+        return valleys(a, a + int(run[0])) + valleys(a + int(run[-1]) + 1, b)
+
+    out = [(lo + a / k, lo + b / k) for s in spans for a, b in valleys(*s) if b > a]
     # two neighbours that no row fills both are one column (a short number under a wider name)
     at = lambda i: max(range(len(out)), key=lambda c: min(boxes[i][2], out[c][1]) - max(boxes[i][0], out[c][0]))
     c = 0
@@ -1128,6 +1320,9 @@ def _gaps(quads, texts, rules) -> tuple:
     def col_of(i) -> int:
         b = boxes[i]
         over = [min(b[2], c[1]) - max(b[0], c[0]) for c in cols]
+        full = [k for k, (v, c) in enumerate(zip(over, cols)) if v >= 0.5 * (c[1] - c[0])]
+        if len(full) > 1:                                  # a text over two columns starts in the first of them
+            return full[0]
         if max(over) > 0:
             return int(np.argmax(over))
         return int(np.argmin([abs((b[0] + b[2]) / 2 - (c[0] + c[1]) / 2) for c in cols]))

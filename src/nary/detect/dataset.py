@@ -4,6 +4,7 @@ Training sample (one page):
   scale so the long side is U(long_side) px, with up to 10% different x and y scale
   p=0.5 rotate U(-4, 4) degrees; p=0.15 small perspective tilt
   partly labelled photo pages only: p=rot90 turned 90 degrees either way (vertical sign text)
+  p=leaders dotted rules drawn under and between the texts of a row, p=bend curled paper (augment.py; both 0 unless set)
   -> one perspective warp straight into a crop x crop window (70% of the time centred on a
      random line, so crops are rarely empty), border filled with the page's median grey
   -> photometric: contrast/brightness, gamma, blur, noise, low resolution, JPEG, rarely inverted
@@ -19,6 +20,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from .augment import bend, leaders
 from .data import Page
 from .image import resize_pad  # noqa: F401  (re-exported for older imports)
 from .targets import make_targets
@@ -98,8 +100,9 @@ def warp_polys(polys: list[np.ndarray], M: np.ndarray) -> list[np.ndarray]:
 
 class DetectDataset(Dataset):
     def __init__(self, pages: list[Page], train: bool = True, crop: int = 640, long_side=(768, 1536),
-                 val_long_side: int = 1024, seed: int = 0, rot90: float = 0.0):
+                 val_long_side: int = 1024, seed: int = 0, rot90: float = 0.0, leaders: float = 0.0, bend: float = 0.0):
         self.pages, self.train, self.crop, self.rot90 = pages, train, crop, rot90
+        self.leaders, self.bend = leaders, bend                  # shares of training pages; 0 = as before
         self.long_side, self.val_long_side, self.seed = tuple(long_side), val_long_side, seed
         self._epoch = 0
 
@@ -109,6 +112,11 @@ class DetectDataset(Dataset):
     def _train_item(self, i: int, rng: random.Random) -> dict:
         page = self.pages[i]
         img, polys, ignore = read_gray(page, with_ignore=True)
+        if not page.partial and rng.random() < self.leaders:     # dotted rules of receipts and forms (augment.py)
+            img = leaders(img, polys, rng)
+        if rng.random() < self.bend:                             # curled paper
+            img, both = bend(img, list(polys) + list(ignore), rng)
+            polys, ignore = both[:len(polys)], both[len(polys):]
         h, w = img.shape
         M = train_matrix(w, h, polys, self.crop, self.long_side, rng, self.rot90 if page.partial else 0.0)
         fill = int(np.median(img[:: max(1, h // 64), :: max(1, w // 64)]))

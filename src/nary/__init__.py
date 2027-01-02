@@ -5,7 +5,7 @@
     print(page.to_text())
     pages = nary.read_pdf("report.pdf")
 """
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 _PAGE = ("read_page", "read_pdf", "PageReader", "Page")
 
